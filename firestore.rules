@@ -111,10 +111,11 @@ service cloud.firestore {
       }
 
       // Immutable Audit Logs
+      // Audit entries are server-generated only to prevent members from forging
+      // or deleting security/audit history. Owners retain read access.
       match /auditLogs/{auditId} {
         allow read: if isOwner(farmId);
-        allow create: if isActiveMember(farmId);
-        allow update, delete: if false;
+        allow create, update, delete: if false;
       }
     }
   }
