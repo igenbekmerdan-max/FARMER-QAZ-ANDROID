@@ -139,7 +139,7 @@ runTest("P1-10: Service Worker v2.1 network-first and Firestore indexes aligned 
 
 // 11. P1-11: Audit logs are server-generated only
 runTest("P1-11: Firestore audit logs reject client writes", () => {
-  const auditBlock = rulesText.match(/match \/auditLogs\/\{auditId\} \{([\\s\\S]*?)\n      \}/);
+  const auditBlock = rulesText.match(/match \/auditLogs\/\{auditId\} \{([\s\S]*?)\n      \}/);
   assert.ok(auditBlock, "firestore.rules must define auditLogs match");
   assert.ok(auditBlock[1].includes("allow create, update, delete: if false;"), "auditLogs client writes must be denied");
   assert.ok(!auditBlock[1].includes("allow create: if isActiveMember"), "auditLogs must not allow member-created entries");
