@@ -207,6 +207,25 @@ function el(tag, attrs = {}, children = []) {
   return node;
 }
 
+// Translate common Firebase/Auth and session-loading failures without exposing raw internals.
+function authErrorMessage(err, sessionError = false) {
+  const code = String(err?.code || "");
+  const ru = state.lang === "ru";
+  const messages = {
+    "auth/invalid-credential": ru ? "Неверный email или пароль." : "Email немесе құпиясөз қате.",
+    "auth/wrong-password": ru ? "Неверный пароль." : "Құпиясөз қате.",
+    "auth/user-not-found": ru ? "Аккаунт не найден." : "Аккаунт табылмады.",
+    "auth/too-many-requests": ru ? "Слишком много попыток. Попробуйте позже." : "Әрекет тым көп. Кейінірек қайталап көріңіз.",
+    "auth/network-request-failed": ru ? "Нет соединения. Проверьте интернет." : "Интернет байланысын тексеріңіз.",
+    "auth/email-already-in-use": ru ? "Этот email уже зарегистрирован. Войдите или восстановите пароль." : "Бұл email бұрын тіркелген. Кіріңіз немесе құпиясөзді қалпына келтіріңіз.",
+    "auth/weak-password": ru ? "Пароль слишком короткий." : "Құпиясөз тым қысқа."
+  };
+  if (messages[code]) return messages[code];
+  return sessionError
+    ? (ru ? "Вход выполнен, но данные хозяйства не загрузились. Проверьте доступ и интернет, затем повторите." : "Кіру орындалды, бірақ шаруашылық деректері жүктелмеді. Рұқсат пен интернетті тексеріп, қайталаңыз.")
+    : (ru ? "Не удалось войти. Проверьте данные и соединение." : "Кіру сәтсіз. Мәліметтер мен интернет байланысын тексеріңіз.");
+}
+
 function showToast(msg) {
   const box = document.getElementById("toast");
   box.textContent = msg;
@@ -509,7 +528,13 @@ async function initFirebaseIfConfigured() {
 
     authMod.onAuthStateChanged(auth, async (fbUser) => {
       if (fbUser) {
-        await loadCloudUserSession(fbUser);
+        try {
+          await loadCloudUserSession(fbUser);
+        } catch (err) {
+          resetSessionState();
+          showAuthScreen();
+          showToast(authErrorMessage(err, true));
+        }
       } else {
         resetSessionState();
         showAuthScreen();
@@ -1584,10 +1609,17 @@ function wireEvents() {
 
   document.getElementById("loginForm").addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (!state.fb) { showToast("Алдымен Firebase конфигурациясын қосыңыз немесе Sandbox таңдаңыз"); return; }
+    if (!state.fb) { showToast(state.lang === "ru" ? "Сначала настройте Firebase или выберите Sandbox." : "Алдымен Firebase конфигурациясын қосыңыз немесе Sandbox таңдаңыз"); return; }
+    const submitButton = e.submitter || document.querySelector('#loginForm button[type="submit"]');
+    const originalLabel = submitButton?.textContent;
+    if (submitButton) { submitButton.disabled = true; submitButton.textContent = state.lang === "ru" ? "Вход..." : "Кіру..."; }
     try {
-      await state.fb.signInWithEmailAndPassword(state.fb.auth, document.getElementById("loginEmail").value, document.getElementById("loginPass").value);
-    } catch (err) { showToast(err.message); }
+      await state.fb.signInWithEmailAndPassword(state.fb.auth, document.getElementById("loginEmail").value.trim(), document.getElementById("loginPass").value);
+    } catch (err) {
+      showToast(authErrorMessage(err));
+    } finally {
+      if (submitButton) { submitButton.disabled = false; if (originalLabel) submitButton.textContent = originalLabel; }
+    }
   });
 
   document.getElementById("registerForm").addEventListener("submit", async (e) => {
