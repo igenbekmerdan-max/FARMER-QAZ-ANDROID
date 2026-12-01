@@ -145,6 +145,16 @@ runTest("P1-11: Firestore audit logs reject client writes", () => {
   assert.ok(!auditBlock[1].includes("allow create: if isActiveMember"), "auditLogs must not allow member-created entries");
 });
 
+
+// 12. Auth UX: visible loading state, localized errors, and guarded session loading
+runTest("P1-12: Login handler shows loading state and translates auth errors; session loader errors are caught", () => {
+  assert.ok(appText.includes("submitButton.disabled = true"), "Login button must disable during auth request");
+  assert.ok(appText.includes("function authErrorMessage(err, sessionError = false)"), "Auth error mapper must exist");
+  assert.ok(appText.includes("auth/email-already-in-use"), "Email already in use must have a user-facing message");
+  assert.ok(appText.includes("auth/invalid-credential"), "Invalid credential must have a user-facing message");
+  assert.ok(appText.includes("catch (err) {\n          resetSessionState();\n          showAuthScreen();\n          showToast(authErrorMessage(err, true));"), "Auth state session load errors must be handled");
+});
+
 // Print report
 const passed = results.filter((r) => r.status === "PASS").length;
 const failed = results.filter((r) => r.status === "FAIL").length;
