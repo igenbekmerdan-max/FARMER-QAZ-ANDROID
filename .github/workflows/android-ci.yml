@@ -29,6 +29,9 @@ jobs:
       - name: Run unit and contract tests
         run: npm test
 
+      - name: Add Android platform if missing
+        run: npx cap add android
+
       - name: Sync Capacitor Android project
         run: npm run android:sync
 
