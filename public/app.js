@@ -1750,4 +1750,17 @@ if (!isNativeCapacitor && "serviceWorker" in navigator) {
 wireEvents();
 applyStaticI18n();
 updateNetworkBadge();
-initFirebaseIfConfigured();
+
+// TEMPORARY LOCAL-FIRST BUILD:
+// Authentication and Firebase are intentionally paused until all product modules
+// are complete and tested. Keep the auth implementation in the codebase for the
+// final integration phase, but do not initialize Firebase or expose login UI now.
+document.getElementById("authScreen")?.classList.add("hidden");
+document.getElementById("openConfigBtn")?.classList.add("hidden");
+document.getElementById("bannerConfigBtn")?.classList.add("hidden");
+document.getElementById("logoutBtn")?.classList.add("hidden");
+document.getElementById("syncNowBtn")?.classList.add("hidden");
+enterSandboxMode().catch((err) => {
+  console.error("FARMER QAZ local-first startup failed:", err);
+  showToast("Қосымшаны іске қосу қатесі. Қайта ашып көріңіз.");
+});
