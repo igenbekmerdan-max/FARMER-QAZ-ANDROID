@@ -784,33 +784,78 @@ function statCard(icon, label, val) {
 
 // --- FARMER QAZ: FIVE-TAB LIVESTOCK HUB ---
 function renderLivestockHub(root) {
-  root.appendChild(el("div", { class: "page-head" }, [
-    el("div", {}, [
-      el("h2", { text: t("nav_livestockHub") }),
-      el("span", { class: "muted", text: "Мал есебі мен күнделікті жұмысқа арналған бөлімдер" })
-    ]),
-    hasRole("owner", "shepherd") ? el("button", { class: "btn btn-primary", text: "+ " + t("addAnimal"), onClick: () => openAnimalFormModal() }) : null
+  root.appendChild(el("div", { class: "fq-page-intro" }, [
+    el("small", { text: "FARMER QAZ / МАЛЫМ" }),
+    el("h2", { text: "Малым" }),
+    el("p", { text: "Топтар, жем-шөп, мал төлдеуі және өлшеулер." })
   ]));
-  const cards = el("div", { class: "module-grid" });
+  const grid = el("div", { class: "fq-module-list" });
   const modules = [
-    { icon: "🐄", title: "Мал карточкалары", desc: "Сырға нөмірі, түрі, тұқымы, салмағы және тобы", page: "livestock", roles: ["owner", "shepherd", "vet"] },
-    { icon: "✧", title: "AI арқылы тіркеу", desc: "Фото бойынша бастапқы деректерді енгізуге көмек", page: "ai", roles: ["owner", "shepherd", "vet"] },
-    { icon: "▣", title: "Сырға сканері", desc: "Малдың сырға нөмірін тіркеу және іздеу", page: "scanner", roles: ["owner", "shepherd", "vet"] },
-    { icon: "☑", title: "Тапсырмалар", desc: "Қызметкерлерге тапсырма беру және орындалуын бақылау", page: "tasks", roles: ["owner", "shepherd", "worker"] },
-    { icon: "♙", title: "Қызметкерлер", desc: "Шаруашылық командасы мен рұқсаттарын басқару", page: "staff", roles: ["owner"] }
+    ["🌾","Азық","Жем мөлшері мен уақытын, ескертулерді","feed"],
+    ["🏷","Мал карточкалары","Әр малға бирка, салмақ, тарих, вакцина және ем журналы","animals"],
+    ["♡","Төлдеу","Ұрықтандыру күнінен төлдеу күнін есептеу","birth"],
+    ["💉","Емдеу","Укол мен дәрі уақытын, салым белгісін","treatment"],
+    ["⚖","Қойма","Жем қалдығы, қанша күнге жетеді, жем шығыны","store"],
+    ["＋","Қызметкер қосу","Қызметкерлер, тапсырма мен есеп бөлімдері","team"],
+    ["⚖","Салмақ","Салмақ тарихы және орташа тәуліктік салмақ қосу","weight"],
+    ["🥛","Сүт журналы","Күнделікті сүт мөлшері, орташа және төмендеу","milklog"],
+    ["▦","Күнтізбе","Вакцина, өңдеу, салмақ өлшеу және ескертулер","calendar"]
   ];
-  for (const m of modules) {
-    if (!hasRole(...m.roles)) continue;
-    cards.appendChild(el("button", { class: "module-card", type: "button", onClick: () => goToPage(m.page) }, [
-      el("span", { class: "module-icon", text: m.icon }),
-      el("span", { class: "module-copy" }, [
-        el("strong", { text: m.title }),
-        el("small", { text: m.desc })
-      ]),
-      el("span", { class: "module-arrow", text: "›" })
+  for (const [icon,title,desc,id] of modules) {
+    grid.appendChild(el("button", { class: "fq-module-card", type: "button", "data-module": id, onClick: () => {
+      if (id === "animals") { goToPage("livestock"); return; }
+      if (id === "treatment") { goToPage("vet"); return; }
+      if (id === "team") { goToPage("staff"); return; }
+      openLivestockUtility(id,title);
+    } }, [
+      el("span", { class: "fq-module-icon", text: icon }),
+      el("span", { class: "fq-module-copy" }, [el("strong", { text: title }),el("small", { text: desc })]),
+      el("span", { class: "fq-card-chevron", text: "›" })
     ]));
   }
-  root.appendChild(cards);
+  root.appendChild(grid);
+}
+function openLivestockUtility(kind,title) {
+  const overlay=el("div",{class:"modal-back",role:"dialog","aria-modal":"true"});
+  const modal=el("div",{class:"modal fq-utility-modal"},[el("div",{class:"panel-head"},[el("h3",{text:title}),el("button",{class:"btn btn-secondary",text:"✕",onClick:()=>overlay.remove()})])]);
+  const form=el("form",{class:"form-grid"});
+  const animal=el("select",{},[el("option",{value:"",text:"Малды таңдаңыз"}),...state.animals.map(a=>el("option",{value:a.id,text:a.earTag||a.id}))]);
+  const addField=(label,input)=>form.appendChild(fieldWrap(label,input));
+  addField("Мал",animal);
+  const note=el("textarea",{rows:"2",placeholder:"Қосымша мәлімет"});
+  let date=el("input",{type:"date",value:localDateISO()});
+  let qty=null,unit=null;
+  if(kind==="feed"||kind==="store"){
+    qty=el("input",{type:"number",min:"0",step:"0.1",required:"true",placeholder:"Мөлшері"});
+    unit=el("input",{placeholder:"Азық түрі (шөп, жем, сүрлем)",required:"true"});
+    addField("Азық түрі",unit);addField(kind==="feed"?"Тәуліктік мөлшері (кг)":"Қоймадағы мөлшері (кг)",qty);
+  }else if(kind==="birth"){
+    date=el("input",{type:"date",required:"true",value:localDateISO()});
+    addField("Болжамды төлдеу күні",date);
+  }else if(kind==="weight"){
+    qty=el("input",{type:"number",min:"0",step:"0.1",required:"true",placeholder:"Салмақ (кг)"});
+    addField("Өлшенген күні",date);addField("Салмағы (кг)",qty);
+  }else if(kind==="milklog"){
+    qty=el("input",{type:"number",min:"0",step:"0.1",required:"true",placeholder:"Сүт (литр)"});
+    addField("Күні",date);addField("Сүт мөлшері (л)",qty);
+  }else{
+    const titleIn=el("input",{required:"true",placeholder:"Іс-шара атауы"});
+    addField("Күні",date);addField("Іс-шара",titleIn);
+    form.appendChild(fieldWrap("Атауы",titleIn));
+  }
+  addField("Ескерту",note);
+  form.appendChild(el("button",{type:"submit",class:"btn btn-primary",text:"Жазбаны сақтау"}));
+  form.addEventListener("submit",async e=>{
+    e.preventDefault();
+    const row={id:kind+"_"+Date.now(),type:"livestock_"+kind,animalId:animal.value||null,date:date.value,note:note.value.trim(),createdAtMs:Date.now(),_syncStatus:"local"};
+    if(qty)row.quantity=Number(qty.value);
+    if(unit)row.feedType=unit.value.trim();
+    if(kind==="calendar")row.title=form.querySelector('input[placeholder="Іс-шара атауы"]')?.value.trim()||"Іс-шара";
+    if(kind==="birth")row.event="Болжамды төлдеу";
+    state.vetLogs.unshift(row);await persistLocalSnapshot();overlay.remove();showToast("Жазба жергілікті түрде сақталды");
+  });
+  modal.appendChild(form);overlay.appendChild(modal);document.body.appendChild(overlay);
+  overlay.addEventListener("click",e=>{if(e.target===overlay)overlay.remove();});
 }
 
 // --- LEARNING TAB ---
