@@ -198,3 +198,31 @@ body{background:var(--fq-bg);color:var(--fq-ink)}
  .panel,.card{border-radius:16px}
  .table-wrap{overflow-x:auto}
 }
+
+/* FARMER QAZ Agro World */
+.fq-agro-tabs{display:flex;gap:7px;overflow-x:auto;padding:2px 0 12px;scrollbar-width:none}
+.fq-agro-tabs::-webkit-scrollbar{display:none}
+.fq-agro-tab{white-space:nowrap;border:1px solid #dce7df;background:#fff;color:#64756b;border-radius:999px;padding:9px 15px;font-size:12px;font-weight:700}
+.fq-agro-tab.active{background:#174f35;border-color:#174f35;color:#fff}
+.fq-agro-content{display:grid;gap:11px}
+.fq-compose-card{display:flex;align-items:center;gap:10px;padding:13px;background:#fff;border:1px solid #e0e9e2;border-radius:17px;text-align:left}
+.fq-compose-avatar,.fq-post-avatar{display:grid;place-items:center;width:38px;height:38px;flex:0 0 38px;border-radius:50%;background:#e4f1e9;font-size:19px}
+.fq-compose-placeholder{flex:1;color:#87948b;font-size:12px}
+.fq-compose-plus{font-size:22px;color:#236b48}
+.fq-post-card{background:#fff;border:1px solid #e0e9e2;border-radius:17px;padding:14px;min-width:0}
+.fq-post-head{display:flex;align-items:center;gap:9px}
+.fq-post-author{display:grid;gap:3px;flex:1;min-width:0}
+.fq-post-author strong{font-size:12px}
+.fq-post-author small,.fq-post-meta{font-size:10px;color:#87948b}
+.fq-post-kind{font-size:9px;letter-spacing:.5px;font-weight:800;color:#387452;background:#e7f2eb;border-radius:999px;padding:6px 8px}
+.fq-post-title{font-size:15px;line-height:1.35;margin:13px 0 7px}
+.fq-post-body{font-size:12px;line-height:1.6;color:#59675e;margin:0 0 12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.fq-post-actions{display:flex;gap:8px;border-top:1px solid #edf1ee;padding-top:10px;margin-top:10px}
+.fq-post-action{border:0;background:transparent;color:#728078;font-size:11px;padding:5px 8px;border-radius:9px}
+.fq-post-action.selected{color:#b33d55;background:#fff0f2}
+.fq-primary-wide{width:100%;padding:12px;border:0;border-radius:13px;background:#174f35;color:#fff;font-weight:800}
+.fq-empty-state{background:#fff;border:1px dashed #cbd9ce;border-radius:16px;padding:24px 16px;text-align:center}
+.fq-empty-state strong{font-size:14px}
+.fq-empty-state p{font-size:12px;color:#87948b;line-height:1.5}
+.fq-listing-price{font-size:18px;font-weight:800;color:#1c6844;margin:7px 0}
+.fq-learning-topic{min-height:76px}
