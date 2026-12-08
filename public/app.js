@@ -670,6 +670,7 @@ function renderNav() {
   const items = [
     { id: "dashboard", icon: "⌂", key: "nav_dashboard", roles: ["owner", "shepherd", "vet", "worker"] },
     { id: "livestockHub", icon: "🐄", key: "nav_livestockHub", roles: ["owner", "shepherd", "vet", "worker"] },
+    { id: "map", icon: "🗺️", key: "nav_map", roles: ["owner", "shepherd", "vet", "worker"] },
     { id: "vetHub", icon: "✚", key: "nav_vetHub", roles: ["owner", "vet", "shepherd"] },
     { id: "reportsHub", icon: "▤", key: "nav_reportsHub", roles: ["owner", "shepherd", "vet", "worker"] },
     { id: "learning", icon: "▣", key: "nav_learning", roles: ["owner", "shepherd", "vet", "worker"] }
@@ -682,7 +683,7 @@ function renderNav() {
       (item.id === "livestockHub" && ["livestock", "ai", "scanner", "tasks", "staff"].includes(state.page)) ||
       (item.id === "reportsHub" && state.page === "reports") || (item.id === "vetHub" && state.page === "vet");
     const makeButton = (extraClass = "") => el("button", {
-      class: (active ? "active " : "") + extraClass,
+      class: (active ? "active " : "") + (item.id === "map" ? "fq-map-tab " : "") + extraClass,
       type: "button",
       "aria-label": t(item.key),
       onClick: () => {
@@ -892,7 +893,6 @@ function renderLivestockHub(root) {
   const grid = el("div", { class: "fq-module-list" });
   const modules = [
     ["🌾","Азық","Жем мөлшері мен уақытын, ескертулерді","feed"],
-    ["🗺","Мал картасы","Малдың орнын белгілеу және жайылым аумағын картада сақтау","map"],
     ["🏷","Мал карточкалары","Әр малға бирка, салмақ, тарих, вакцина және ем журналы","animals"],
     ["♡","Төлдеу","Ұрықтандыру күнінен төлдеу күнін есептеу","birth"],
     ["💉","Емдеу","Укол мен дәрі уақытын, салым белгісін","treatment"],
