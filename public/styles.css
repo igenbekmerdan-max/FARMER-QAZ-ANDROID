@@ -131,3 +131,70 @@ tr:last-child td{border-bottom:0}
   .module-grid{grid-template-columns:1fr;gap:10px}
   .module-card{min-height:80px;padding:13px}
 }
+
+
+/* Full mobile-first FARMER QAZ interface inspired by the supplied reference screens */
+:root{--fq-bg:#eef2ef;--fq-green:#174f35;--fq-green-2:#1d6c49;--fq-mint:#e3f0e8;--fq-ink:#1d2b23;--fq-muted:#7d8981}
+body{background:var(--fq-bg);color:var(--fq-ink)}
+#pageRoot{max-width:980px;margin:0 auto}
+.fq-home-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0 18px}
+.fq-brand-mini{display:flex;align-items:center;gap:10px}
+.fq-brand-mark{width:40px;height:40px;display:grid;place-items:center;background:#176b45;border-radius:13px;color:#fff;font-size:23px}
+.fq-brand-mini strong{display:block;font-size:16px;letter-spacing:.3px}
+.fq-brand-mini small{display:block;color:var(--fq-muted);font-size:11px;margin-top:3px}
+.fq-plan-pill{font-size:10px;font-weight:800;letter-spacing:.5px;padding:8px 11px;border-radius:30px;background:#fff;color:#3d7657;border:1px solid #dce8df}
+.fq-hero{background:var(--fq-green);color:#fff;border-radius:22px;padding:22px;margin:4px 0 18px;box-shadow:0 9px 22px rgba(18,65,42,.12)}
+.fq-date-line{font-size:11px;color:#c5dfce;text-transform:capitalize}
+.fq-hero h2{font-size:22px;line-height:1.2;margin:13px 0 8px;max-width:540px}
+.fq-hero p{font-size:13px;line-height:1.5;color:#d9e9df;margin:0 0 18px;max-width:560px}
+.fq-hero-action{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;border:0;border-radius:13px;background:#fff;color:var(--fq-green);font-weight:800;padding:13px;font-size:14px}
+.fq-hero-action span:first-child{font-size:19px}
+.fq-stats-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:22px}
+.fq-stat{background:#fff;border:1px solid #e0e8e2;border-radius:16px;padding:13px;min-width:0}
+.fq-stat small,.fq-stat span{display:block;color:var(--fq-muted);font-size:11px}
+.fq-stat strong{display:block;font-size:24px;margin:5px 0;color:var(--fq-green)}
+.fq-section-title{display:flex;justify-content:space-between;align-items:end;margin:0 0 12px}
+.fq-section-title small,.fq-page-intro small{font-size:10px;letter-spacing:1.1px;color:#6f927b;font-weight:800}
+.fq-section-title h3{margin:4px 0 0;font-size:18px}
+.fq-quick-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.fq-quick-card{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:7px;min-height:126px;padding:14px;background:#fff;border:1px solid #e1e9e3;border-radius:17px;text-align:left;color:var(--fq-ink)}
+.fq-quick-icon,.fq-module-icon{width:38px;height:38px;display:grid;place-items:center;background:#e4f1e9;color:#286b4b;border-radius:12px;font-size:19px}
+.fq-quick-card strong{font-size:13px}
+.fq-quick-card small{font-size:11px;color:var(--fq-muted);line-height:1.35}
+.fq-card-chevron{position:absolute;right:13px;top:50%;transform:translateY(-50%);font-size:24px;color:#91a098}
+.fq-local-note{text-align:center;color:#8a968f;font-size:10px;margin:18px 0}
+.fq-page-intro{padding:8px 0 16px}
+.fq-page-intro h2{font-size:23px;margin:7px 0}
+.fq-page-intro p{font-size:13px;color:var(--fq-muted);line-height:1.5;margin:0}
+.fq-module-list{display:grid;gap:10px}
+.fq-module-card{display:flex;align-items:center;gap:12px;position:relative;width:100%;min-height:83px;padding:13px 42px 13px 13px;background:#fff;border:1px solid #e1e9e3;border-radius:17px;text-align:left;color:var(--fq-ink)}
+.fq-module-copy{display:grid;gap:4px;min-width:0}
+.fq-module-copy strong{font-size:13px}
+.fq-module-copy small{font-size:11px;color:var(--fq-muted);line-height:1.35}
+.fq-module-card .fq-card-chevron{right:14px}
+.fq-utility-modal{max-height:86vh;overflow:auto}
+.fq-calc-result{padding:13px;margin-top:12px;background:#e7f2eb;border-radius:13px;color:#205a3c;font-size:13px;line-height:1.5;font-weight:700}
+@media(min-width:721px){
+ .fq-stats-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+ .fq-quick-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .fq-module-list{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:720px){
+ body{background:var(--fq-bg)}
+ .sidebar{display:none}
+ .main{margin:0;width:100%;padding:0 14px 112px}
+ .topbar{background:transparent;border:0;box-shadow:none;padding:7px 0 12px;margin:0}
+ .top-left .muted,.top-left #mobileMenuBtn{display:none}
+ .top-left strong{font-size:13px;color:#668171}
+ .top-right #logoutBtn,.top-right #syncNowBtn,.top-right #conflictsBtn{display:none}
+ .top-right .badge{font-size:10px}
+ .fq-home-head{padding-top:4px}
+ .fq-hero{padding:19px}
+ .fq-hero h2{font-size:20px}
+ .fq-stat{padding:11px}
+ .fq-stat strong{font-size:22px}
+ .fq-module-list{grid-template-columns:1fr}
+ .page-head{padding-top:8px}
+ .panel,.card{border-radius:16px}
+ .table-wrap{overflow-x:auto}
+}
