@@ -244,3 +244,12 @@ body{background:var(--fq-bg);color:var(--fq-ink)}
 .fq-map-delete{border:0;background:#fff0ef;color:#a34337;border-radius:8px;padding:7px 9px;font-size:10px}
 .fq-map-unavailable{display:grid;place-items:center;padding:24px;text-align:center;color:#65736a;font-size:13px;line-height:1.5}
 @media(max-width:480px){.fq-herd-map{height:54vh;min-height:300px}.fq-map-tools .btn{font-size:12px;padding:9px}}
+
+/* Standalone primary navigation entry for the herd map */
+.nav button.fq-map-tab{background:#e3f0e8;color:#174f35;font-weight:800}
+.nav button.fq-map-tab.active{background:#174f35;color:#fff}
+@media(max-width:720px){
+  .mobile-tab.fq-map-tab{background:#e3f0e8;color:#174f35;border:1px solid #cfe2d5}
+  .mobile-tab.fq-map-tab.active{background:#174f35;color:#fff;border-color:#174f35}
+  .mobile-tab.fq-map-tab .nav-label{font-size:9px}
+}
