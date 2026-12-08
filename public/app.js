@@ -45,6 +45,7 @@ const I18N = {
     nav_vetHub: "Ветеринар",
     nav_reportsHub: "Есеп",
     nav_learning: "Агро әлем",
+    nav_map: "Мал картасы",
     nav_livestock: "Мал базасы (8 түр)",
     nav_ai: "AI мал тіркеу",
     nav_scanner: "Сырға сканері",
@@ -108,6 +109,7 @@ const I18N = {
     nav_vetHub: "Ветеринар",
     nav_reportsHub: "Отчёты",
     nav_learning: "Агро мир",
+    nav_map: "Карта стада",
     nav_livestock: "База животных (8 видов)",
     nav_ai: "AI-регистрация",
     nav_scanner: "Сканер бирок",
@@ -156,6 +158,8 @@ let state = {
   animalsCursor: null,
   vetLogs: [],
   agroPosts: [],
+  mapPoints: [],
+  grazingAreas: [],
   tasks: [],
   members: [],
   outboxCount: 0,
@@ -174,6 +178,8 @@ function resetSessionState() {
   state.animalsCursor = null;
   state.vetLogs = [];
   state.agroPosts = [];
+  state.mapPoints = [];
+  state.grazingAreas = [];
   state.tasks = [];
   state.members = [];
   state.outboxCount = 0;
@@ -359,6 +365,8 @@ async function persistLocalSnapshot() {
     animals: state.animals,
     vetLogs: state.vetLogs,
     agroPosts: state.agroPosts,
+    mapPoints: state.mapPoints,
+    grazingAreas: state.grazingAreas,
     tasks: state.tasks,
     members: state.members,
     updatedAt: Date.now()
@@ -371,6 +379,8 @@ async function restoreLocalSnapshot(uid, farmId) {
     state.animals = snap.animals || [];
     state.vetLogs = snap.vetLogs || [];
     state.agroPosts = snap.agroPosts || [];
+    state.mapPoints = snap.mapPoints || [];
+    state.grazingAreas = snap.grazingAreas || [];
     state.tasks = snap.tasks || [];
     state.members = snap.members || [];
   }
@@ -707,6 +717,92 @@ function goToPage(pageId) {
   else if (pageId === "reportsHub") renderReportsHub(root);
   else if (pageId === "reports") renderReportsPage(root);
   else if (pageId === "learning") renderLearningPage(root);
+  else if (pageId === "map") renderHerdMapPage(root);
+}
+
+
+// --- HERD MAP: manual pasture pins + phone GPS (offline data storage) ---
+function renderHerdMapPage(root) {
+  root.appendChild(el("div",{class:"fq-page-intro"},[
+    el("small",{text:"FARMER QAZ / GPS"}),
+    el("h2",{text:"Мал картасы"}),
+    el("p",{text:"Малдың жүрген орнын белгілеңіз, жайылым аумағын сызыңыз немесе телефон GPS-ін пайдаланыңыз."})
+  ]));
+  const stats=el("div",{class:"fq-map-stats"},[
+    el("div",{class:"fq-map-stat"},[el("strong",{text:String(state.mapPoints.length)}),el("small",{text:"Белгілер"})]),
+    el("div",{class:"fq-map-stat"},[el("strong",{text:String(state.grazingAreas.length)}),el("small",{text:"Аумақтар"})])
+  ]);
+  root.appendChild(stats);
+  const tools=el("div",{class:"fq-map-tools"});
+  const status=el("p",{class:"fq-map-status",text:"Картаға белгі қою үшін режимді таңдаңыз."});
+  const mapEl=el("div",{id:"fqHerdMap",class:"fq-herd-map","aria-label":"Мал және жайылым картасы"});
+  const note=el("p",{class:"fq-map-note",text:"Карта қабаттары интернет болғанда жүктеледі. Белгілер мен аумақтар құрылғыда офлайн сақталады. Телефон GPS-і малдың емес, малшының тұрған жерін көрсетеді."});
+  let mode="view",vertices=[],leafletMap=null,markersLayer=null,areasLayer=null;
+  const addBtn=el("button",{type:"button",class:"btn btn-secondary",text:"⚑ Белгі қою",onClick:()=>{mode="pin";vertices=[];status.textContent="Енді картадағы мал тұрған орынды түртіңіз."; }});
+  const areaBtn=el("button",{type:"button",class:"btn btn-secondary",text:"⬡ Аумақ қоршау",onClick:()=>{mode="area";vertices=[];status.textContent="Жайылым шекарасын нүктелермен белгілеңіз. Кемінде 3 нүкте керек."; }});
+  const finishBtn=el("button",{type:"button",class:"btn btn-primary",text:"Аумақты сақтау",onClick:()=>{
+    if(mode!=="area"||vertices.length<3){showToast("Аумақ үшін кемінде 3 нүкте белгілеңіз");return;}
+    const name=(areaName.value||"Жайылым "+(state.grazingAreas.length+1)).trim();
+    state.grazingAreas.push({id:"area_"+Date.now(),name,points:vertices.map(p=>({lat:p.lat,lng:p.lng})),createdAt:Date.now()});
+    vertices=[];mode="view";areaName.value="";persistLocalSnapshot();drawMapLayers();refreshMapStats();status.textContent="Жайылым аумағы сақталды.";showToast("Жайылым аумағы сақталды");
+  }});
+  const gpsBtn=el("button",{type:"button",class:"btn btn-primary",text:"◎ Менің GPS орным",onClick:()=>{
+    if(!navigator.geolocation){showToast("Бұл құрылғыда GPS қолжетімсіз");return;}
+    status.textContent="GPS координаты анықталып жатыр...";
+    navigator.geolocation.getCurrentPosition(pos=>{
+      const p={lat:pos.coords.latitude,lng:pos.coords.longitude};
+      if(leafletMap){leafletMap.setView([p.lat,p.lng],15);L.marker([p.lat,p.lng]).addTo(markersLayer).bindPopup("Телефонның GPS орны").openPopup();}
+      state.mapPoints.push({id:"gps_"+Date.now(),lat:p.lat,lng:p.lng,label:"Малшының GPS орны",group:"Малшы",source:"phone",accuracy:Math.round(pos.coords.accuracy),createdAt:Date.now()});
+      persistLocalSnapshot();drawMapLayers();refreshMapStats();status.textContent="GPS орны сақталды. Бұл — телефонның орны.";showToast("GPS координаты сақталды");
+    },err=>{status.textContent=err.code===1?"GPS рұқсаты берілмеді. Телефон баптауынан рұқсат беріңіз.":"GPS орнын анықтау мүмкін болмады. Ашық аспан астында қайталап көріңіз.";},{enableHighAccuracy:true,timeout:15000,maximumAge:30000});
+  }});
+  const areaName=el("input",{type:"text",placeholder:"Жайылым атауы (мысалы: Жазғы жайлау)"});
+  tools.append(addBtn,areaBtn,gpsBtn,areaName,finishBtn);
+  root.append(tools,status,mapEl,note);
+  const list=el("div",{class:"fq-map-lists"});
+  root.appendChild(list);
+  function refreshMapStats(){stats.children[0].querySelector("strong").textContent=String(state.mapPoints.length);stats.children[1].querySelector("strong").textContent=String(state.grazingAreas.length);renderSavedList();}
+  function renderSavedList(){
+    list.innerHTML="";
+    list.appendChild(el("h3",{text:"Сақталған белгілер"}));
+    if(!state.mapPoints.length)list.appendChild(el("p",{class:"muted",text:"Әзірге белгі жоқ. Картадан орын таңдаңыз немесе GPS қолданыңыз."}));
+    state.mapPoints.forEach(p=>list.appendChild(el("div",{class:"fq-map-row"},[
+      el("span",{class:"fq-map-pin",text:"⚑"}),
+      el("span",{class:"fq-map-row-copy"},[el("strong",{text:p.label||"Мал орны"}),el("small",{text:(p.group||"Топ көрсетілмеген")+" · "+Number(p.lat).toFixed(5)+", "+Number(p.lng).toFixed(5)})]),
+      el("button",{type:"button",class:"fq-map-delete",text:"Өшіру",onClick:()=>{state.mapPoints=state.mapPoints.filter(x=>x.id!==p.id);persistLocalSnapshot();drawMapLayers();refreshMapStats();}})
+    ])));
+    list.appendChild(el("h3",{text:"Жайылым аумақтары"}));
+    if(!state.grazingAreas.length)list.appendChild(el("p",{class:"muted",text:"Әзірге қоршалған аумақ жоқ."}));
+    state.grazingAreas.forEach(area=>list.appendChild(el("div",{class:"fq-map-row"},[
+      el("span",{class:"fq-map-pin",text:"⬡"}),
+      el("span",{class:"fq-map-row-copy"},[el("strong",{text:area.name}),el("small",{text:area.points.length+" шекара нүктесі"})]),
+      el("button",{type:"button",class:"fq-map-delete",text:"Өшіру",onClick:()=>{state.grazingAreas=state.grazingAreas.filter(x=>x.id!==area.id);persistLocalSnapshot();drawMapLayers();refreshMapStats();}})
+    ])));
+  }
+  function drawMapLayers(){
+    if(!leafletMap||!markersLayer||!areasLayer)return;
+    markersLayer.clearLayers();areasLayer.clearLayers();
+    state.mapPoints.forEach(p=>L.marker([p.lat,p.lng]).addTo(markersLayer).bindPopup(L.popup().setContent(document.createTextNode((p.label||"Мал орны")+" · "+(p.group||"")))));
+    state.grazingAreas.forEach(area=>L.polygon(area.points.map(p=>[p.lat,p.lng]),{color:"#18764d",fillColor:"#3d9a6c",fillOpacity:.18,weight:3}).addTo(areasLayer).bindPopup(L.popup().setContent(document.createTextNode(area.name))));
+    if(mode==="area"&&vertices.length) L.polyline(vertices.map(p=>[p.lat,p.lng]),{color:"#d28b22",dashArray:"6 6"}).addTo(areasLayer);
+  }
+  renderSavedList();
+  if(!window.L){mapEl.textContent="Карта кітапханасы жүктелмеді. Интернетке қосылып, бетті қайта ашыңыз. GPS белгілеріңіз құрылғыда сақталады.";mapEl.classList.add("fq-map-unavailable");return;}
+  leafletMap=L.map(mapEl,{zoomControl:true}).setView([48.0,67.0],5);
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap"}).addTo(leafletMap);
+  markersLayer=L.layerGroup().addTo(leafletMap);areasLayer=L.layerGroup().addTo(leafletMap);
+  drawMapLayers();setTimeout(()=>leafletMap.invalidateSize(),150);
+  leafletMap.on("click",e=>{
+    if(mode==="pin"){
+      const label=prompt("Белгінің атауы (мысалы: №1 табын):","Мал тобы");
+      if(label===null){mode="view";return;}
+      const group=prompt("Мал тобы / иесі:","№1 табын")||"";
+      state.mapPoints.push({id:"pin_"+Date.now(),lat:e.latlng.lat,lng:e.latlng.lng,label:label.trim()||"Мал орны",group,source:"manual",createdAt:Date.now()});
+      mode="view";persistLocalSnapshot();drawMapLayers();refreshMapStats();status.textContent="Малдың орны сақталды.";showToast("Карта белгісі сақталды");
+    } else if(mode==="area"){
+      vertices.push({lat:e.latlng.lat,lng:e.latlng.lng});drawMapLayers();status.textContent="Белгіленген шекара нүктелері: "+vertices.length+". Аяқтағанда «Аумақты сақтау» батырмасын басыңыз.";
+    }
+  });
 }
 
 // --- PAGE 1: DASHBOARD ---
@@ -796,6 +892,7 @@ function renderLivestockHub(root) {
   const grid = el("div", { class: "fq-module-list" });
   const modules = [
     ["🌾","Азық","Жем мөлшері мен уақытын, ескертулерді","feed"],
+    ["🗺","Мал картасы","Малдың орнын белгілеу және жайылым аумағын картада сақтау","map"],
     ["🏷","Мал карточкалары","Әр малға бирка, салмақ, тарих, вакцина және ем журналы","animals"],
     ["♡","Төлдеу","Ұрықтандыру күнінен төлдеу күнін есептеу","birth"],
     ["💉","Емдеу","Укол мен дәрі уақытын, салым белгісін","treatment"],
@@ -807,6 +904,7 @@ function renderLivestockHub(root) {
   ];
   for (const [icon,title,desc,id] of modules) {
     grid.appendChild(el("button", { class: "fq-module-card", type: "button", "data-module": id, onClick: () => {
+      if (id === "map") { goToPage("map"); return; }
       if (id === "animals") { goToPage("livestock"); return; }
       if (id === "treatment") { goToPage("vet"); return; }
       if (id === "team") { goToPage("staff"); return; }
