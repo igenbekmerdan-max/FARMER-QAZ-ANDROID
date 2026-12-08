@@ -33,7 +33,7 @@ const I18N = {
     navMain: "БАСҚАРУ",
     syncBtn: "Синхрондау",
     logoutBtn: "Шығу",
-    sandboxActiveMsg: "Жергілікті офлайн сынақ режимі: деректер тек осы браузердің IndexedDB қорында сақталады.",
+    sandboxActiveMsg: "Әзірлеу режимі: деректер осы құрылғыда жергілікті сақталады. Авторизация мен бұлттық синхрондау кейін қосылады.",
     pendingApprovalMsg: "Өтініміңіз фермер-иесінің мақұлдауын күтуде. Мақұлданғанға дейін деректер жабық.",
     cfgModalTitle: "Firebase өндірістік конфигурациясы",
     cfgModalHelp: "Firebase Web Config JSON-ды енгізіңіз. Gemini API кілті браузерге жазылмайды — ол тек Cloud Functions Secret Manager-де сақталады.",
@@ -41,6 +41,10 @@ const I18N = {
     saveBtn: "Сақтау",
     conflictTitle: "Синхрондау қақтығыстарын шешу",
     nav_dashboard: "Басты бет",
+    nav_livestockHub: "Малым",
+    nav_vetHub: "Ветеринар",
+    nav_reportsHub: "Есеп",
+    nav_learning: "Оқу",
     nav_livestock: "Мал базасы (8 түр)",
     nav_ai: "AI мал тіркеу",
     nav_scanner: "Сырға сканері",
@@ -92,7 +96,7 @@ const I18N = {
     navMain: "УПРАВЛЕНИЕ",
     syncBtn: "Синхронизация",
     logoutBtn: "Выйти",
-    sandboxActiveMsg: "Локальный офлайн-режим: данные хранятся только в IndexedDB этого браузера.",
+    sandboxActiveMsg: "Режим разработки: данные сохраняются локально на этом устройстве. Авторизация и облачная синхронизация будут подключены позже.",
     pendingApprovalMsg: "Ваша заявка ожидает одобрения владельца хозяйства. Доступ ограничен.",
     cfgModalTitle: "Конфигурация Firebase",
     cfgModalHelp: "Вставьте Firebase Web Config JSON. Ключ Gemini API НЕ хранится в браузере — он задаётся в Secret Manager Cloud Functions.",
@@ -100,6 +104,10 @@ const I18N = {
     saveBtn: "Сохранить",
     conflictTitle: "Разрешение конфликтов синхронизации",
     nav_dashboard: "Главная",
+    nav_livestockHub: "Мой скот",
+    nav_vetHub: "Ветеринар",
+    nav_reportsHub: "Отчёты",
+    nav_learning: "Обучение",
     nav_livestock: "База животных (8 видов)",
     nav_ai: "AI-регистрация",
     nav_scanner: "Сканер бирок",
@@ -646,25 +654,30 @@ function renderNav() {
   const nav = document.getElementById("navList");
   nav.innerHTML = "";
   const items = [
-    { id: "dashboard", icon: "▦", roles: ["owner", "shepherd", "vet", "worker"] },
-    { id: "livestock", icon: "🐄", roles: ["owner", "shepherd", "vet"] },
-    { id: "ai", icon: "✧", roles: ["owner", "shepherd", "vet"] },
-    { id: "scanner", icon: "⛨", roles: ["owner", "shepherd", "vet"] },
-    { id: "vet", icon: "🩺", roles: ["owner", "vet", "shepherd"] },
-    { id: "tasks", icon: "☑", roles: ["owner", "shepherd", "worker"] },
-    { id: "staff", icon: "♙", roles: ["owner"] },
-    { id: "reports", icon: "▥", roles: ["owner"] }
+    { id: "dashboard", icon: "⌂", key: "nav_dashboard", roles: ["owner", "shepherd", "vet", "worker"] },
+    { id: "livestockHub", icon: "🐄", key: "nav_livestockHub", roles: ["owner", "shepherd", "vet", "worker"] },
+    { id: "vet", icon: "✚", key: "nav_vetHub", roles: ["owner", "vet", "shepherd"] },
+    { id: "reports", icon: "▤", key: "nav_reportsHub", roles: ["owner"] },
+    { id: "learning", icon: "▣", key: "nav_learning", roles: ["owner", "shepherd", "vet", "worker"] }
   ];
+  const mobileNav = document.getElementById("mobileTabBar");
+  if (mobileNav) mobileNav.innerHTML = "";
   for (const item of items) {
     if (!hasRole(...item.roles)) continue;
-    const btn = el("button", {
-      class: state.page === item.id ? "active" : "",
+    const active = state.page === item.id ||
+      (item.id === "livestockHub" && ["livestock", "ai", "scanner", "tasks", "staff"].includes(state.page)) ||
+      (item.id === "reports" && state.page === "reports");
+    const makeButton = (extraClass = "") => el("button", {
+      class: (active ? "active " : "") + extraClass,
+      type: "button",
+      "aria-label": t(item.key),
       onClick: () => {
         goToPage(item.id);
         document.getElementById("sidebar").classList.remove("open");
       }
-    }, [el("span", { text: item.icon }), el("span", { text: t(`nav_${item.id}`) })]);
-    nav.appendChild(btn);
+    }, [el("span", { class: "nav-icon", text: item.icon }), el("span", { class: "nav-label", text: t(item.key) })]);
+    nav.appendChild(makeButton());
+    if (mobileNav) mobileNav.appendChild(makeButton("mobile-tab"));
   }
 }
 
@@ -679,6 +692,7 @@ function goToPage(pageId) {
     return;
   }
   if (pageId === "dashboard") renderDashboard(root);
+  else if (pageId === "livestockHub") renderLivestockHub(root);
   else if (pageId === "livestock") renderLivestock(root);
   else if (pageId === "ai") renderAiPage(root);
   else if (pageId === "scanner") renderScannerPage(root);
@@ -686,6 +700,7 @@ function goToPage(pageId) {
   else if (pageId === "tasks") renderTasksPage(root);
   else if (pageId === "staff") renderStaffPage(root);
   else if (pageId === "reports") renderReportsPage(root);
+  else if (pageId === "learning") renderLearningPage(root);
 }
 
 // --- PAGE 1: DASHBOARD ---
@@ -734,6 +749,63 @@ function statCard(icon, label, val) {
     ]),
     el("div", { class: "stat-num", text: val })
   ]);
+}
+
+// --- FARMER QAZ: FIVE-TAB LIVESTOCK HUB ---
+function renderLivestockHub(root) {
+  root.appendChild(el("div", { class: "page-head" }, [
+    el("div", {}, [
+      el("h2", { text: t("nav_livestockHub") }),
+      el("span", { class: "muted", text: "Мал есебі мен күнделікті жұмысқа арналған бөлімдер" })
+    ]),
+    hasRole("owner", "shepherd") ? el("button", { class: "btn btn-primary", text: "+ " + t("addAnimal"), onClick: () => openAnimalFormModal() }) : null
+  ]));
+  const cards = el("div", { class: "module-grid" });
+  const modules = [
+    { icon: "🐄", title: "Мал карточкалары", desc: "Сырға нөмірі, түрі, тұқымы, салмағы және тобы", page: "livestock", roles: ["owner", "shepherd", "vet"] },
+    { icon: "✧", title: "AI арқылы тіркеу", desc: "Фото бойынша бастапқы деректерді енгізуге көмек", page: "ai", roles: ["owner", "shepherd", "vet"] },
+    { icon: "▣", title: "Сырға сканері", desc: "Малдың сырға нөмірін тіркеу және іздеу", page: "scanner", roles: ["owner", "shepherd", "vet"] },
+    { icon: "☑", title: "Тапсырмалар", desc: "Қызметкерлерге тапсырма беру және орындалуын бақылау", page: "tasks", roles: ["owner", "shepherd", "worker"] },
+    { icon: "♙", title: "Қызметкерлер", desc: "Шаруашылық командасы мен рұқсаттарын басқару", page: "staff", roles: ["owner"] }
+  ];
+  for (const m of modules) {
+    if (!hasRole(...m.roles)) continue;
+    cards.appendChild(el("button", { class: "module-card", type: "button", onClick: () => goToPage(m.page) }, [
+      el("span", { class: "module-icon", text: m.icon }),
+      el("span", { class: "module-copy" }, [
+        el("strong", { text: m.title }),
+        el("small", { text: m.desc })
+      ]),
+      el("span", { class: "module-arrow", text: "›" })
+    ]));
+  }
+  root.appendChild(cards);
+}
+
+// --- LEARNING TAB ---
+function renderLearningPage(root) {
+  root.appendChild(el("div", { class: "page-head" }, [
+    el("div", {}, [
+      el("h2", { text: t("nav_learning") }),
+      el("span", { class: "muted", text: "Мал шаруашылығына арналған пайдалы материалдар" })
+    ])
+  ]));
+  const topics = [
+    ["🐄", "Ірі қараны күтіп-бағу", "Азықтандыру, суару, қора-жай және күнделікті бақылау."],
+    ["🐑", "Қой шаруашылығы", "Топтау, жайылымды пайдалану және төлді күтіп-баптау."],
+    ["🩺", "Ветеринариялық профилактика", "Вакцина күнтізбесін жүргізу және ауру белгілерін ерте байқау."],
+    ["🌾", "Азық пен рацион", "Азық қорын есептеу және рационды маманмен бірге жоспарлау."],
+    ["📋", "Шаруашылық есебі", "Мал қозғалысын, салмақты және өнімділікті жүйелі тіркеу."]
+  ];
+  const list = el("div", { class: "module-grid learning-grid" });
+  for (const [icon, title, desc] of topics) {
+    list.appendChild(el("article", { class: "module-card learning-card" }, [
+      el("span", { class: "module-icon", text: icon }),
+      el("span", { class: "module-copy" }, [el("strong", { text: title }), el("small", { text: desc })])
+    ]));
+  }
+  root.appendChild(list);
+  root.appendChild(el("p", { class: "muted learning-note", text: "Ескерту: бұл бөлімдегі материалдар жалпы ақпарат береді. Диагноз бен емді ветеринар маман анықтайды." }));
 }
 
 // --- PAGE 2: LIVESTOCK ---
@@ -1678,4 +1750,17 @@ if (!isNativeCapacitor && "serviceWorker" in navigator) {
 wireEvents();
 applyStaticI18n();
 updateNetworkBadge();
-initFirebaseIfConfigured();
+
+// TEMPORARY LOCAL-FIRST BUILD:
+// Authentication and Firebase are intentionally paused until all product modules
+// are complete and tested. Keep the auth implementation in the codebase for the
+// final integration phase, but do not initialize Firebase or expose login UI now.
+document.getElementById("authScreen")?.classList.add("hidden");
+document.getElementById("openConfigBtn")?.classList.add("hidden");
+document.getElementById("bannerConfigBtn")?.classList.add("hidden");
+document.getElementById("logoutBtn")?.classList.add("hidden");
+document.getElementById("syncNowBtn")?.classList.add("hidden");
+enterSandboxMode().catch((err) => {
+  console.error("FARMER QAZ local-first startup failed:", err);
+  showToast("Қосымшаны іске қосу қатесі. Қайта ашып көріңіз.");
+});
