@@ -656,8 +656,8 @@ function renderNav() {
   const items = [
     { id: "dashboard", icon: "⌂", key: "nav_dashboard", roles: ["owner", "shepherd", "vet", "worker"] },
     { id: "livestockHub", icon: "🐄", key: "nav_livestockHub", roles: ["owner", "shepherd", "vet", "worker"] },
-    { id: "vet", icon: "✚", key: "nav_vetHub", roles: ["owner", "vet", "shepherd"] },
-    { id: "reports", icon: "▤", key: "nav_reportsHub", roles: ["owner"] },
+    { id: "vetHub", icon: "✚", key: "nav_vetHub", roles: ["owner", "vet", "shepherd"] },
+    { id: "reportsHub", icon: "▤", key: "nav_reportsHub", roles: ["owner"] },
     { id: "learning", icon: "▣", key: "nav_learning", roles: ["owner", "shepherd", "vet", "worker"] }
   ];
   const mobileNav = document.getElementById("mobileTabBar");
@@ -666,7 +666,7 @@ function renderNav() {
     if (!hasRole(...item.roles)) continue;
     const active = state.page === item.id ||
       (item.id === "livestockHub" && ["livestock", "ai", "scanner", "tasks", "staff"].includes(state.page)) ||
-      (item.id === "reports" && state.page === "reports");
+      (item.id === "reportsHub" && state.page === "reports") || (item.id === "vetHub" && state.page === "vet");
     const makeButton = (extraClass = "") => el("button", {
       class: (active ? "active " : "") + extraClass,
       type: "button",
@@ -696,9 +696,11 @@ function goToPage(pageId) {
   else if (pageId === "livestock") renderLivestock(root);
   else if (pageId === "ai") renderAiPage(root);
   else if (pageId === "scanner") renderScannerPage(root);
+  else if (pageId === "vetHub") renderVetHub(root);
   else if (pageId === "vet") renderVetPage(root);
   else if (pageId === "tasks") renderTasksPage(root);
   else if (pageId === "staff") renderStaffPage(root);
+  else if (pageId === "reportsHub") renderReportsHub(root);
   else if (pageId === "reports") renderReportsPage(root);
   else if (pageId === "learning") renderLearningPage(root);
 }
@@ -706,39 +708,68 @@ function goToPage(pageId) {
 // --- PAGE 1: DASHBOARD ---
 function renderDashboard(root) {
   const today = localDateISO();
-  const activeWithdrawals = state.animals.filter(
-    (a) => (a.withdrawalMeatUntil && a.withdrawalMeatUntil >= today) || (a.withdrawalMilkUntil && a.withdrawalMilkUntil >= today)
+  const activeWithdrawals = state.animals.filter((a) =>
+    (a.withdrawalMeatUntil && a.withdrawalMeatUntil >= today) ||
+    (a.withdrawalMilkUntil && a.withdrawalMilkUntil >= today)
   ).length;
+  const openTasks = state.tasks.filter((x) => x.status !== "done").length;
+  const groups = new Set(state.animals.map((a) => a.group).filter(Boolean)).size;
 
-  root.appendChild(el("div", { class: "page-head" }, [
-    el("div", {}, [
-      el("h2", { text: `${state.farm.name}` }),
-      el("span", { class: "muted", text: `${t("nav_dashboard")} · ${today}` })
+  root.appendChild(el("div", { class: "fq-home-head" }, [
+    el("div", { class: "fq-brand-mini" }, [
+      el("div", { class: "fq-brand-mark", text: "🌱" }),
+      el("div", {}, [
+        el("strong", { text: "FARMER QAZ" }),
+        el("small", { text: state.farm?.name || "Ұлттық цифрлық мал шаруашылығы" })
+      ])
     ]),
-    hasRole("owner", "shepherd") ? el("button", { class: "btn btn-primary", text: "+ " + t("addAnimal"), onClick: () => openAnimalFormModal() }) : null
+    el("span", { class: "fq-plan-pill", text: "● ТЕГІН НҰСҚА" })
   ]));
 
-  const cards = el("div", { class: "cards-4" }, [
-    statCard("🐄", t("nav_livestock"), String(state.animals.length)),
-    statCard("🩺", "Каренция (белсенді)", String(activeWithdrawals)),
-    statCard("☑", t("nav_tasks"), String(state.tasks.filter((x) => x.status !== "done").length)),
-    statCard("⏳", t("queued"), String(state.outboxCount))
-  ]);
-  root.appendChild(cards);
+  root.appendChild(el("section", { class: "fq-hero" }, [
+    el("div", { class: "fq-date-line", text: today + " · " + new Intl.DateTimeFormat(state.lang === "ru" ? "ru-RU" : "kk-KZ", { weekday: "long" }).format(new Date()) }),
+    el("h2", { text: "Мал шаруашылығыңызды бір жерден басқарыңыз" }),
+    el("p", { text: "Малдың есебін жүргізіңіз, топтаңыз және күнделікті жұмысты бақылаңыз." }),
+    el("button", { class: "fq-hero-action", type: "button", onClick: () => openAnimalFormModal() }, [
+      el("span", { text: "+" }), el("span", { text: "Мал тобын қосу" })
+    ])
+  ]));
 
-  const panel = el("div", { class: "panel" }, [
-    el("div", { class: "panel-head" }, [el("h3", { text: "8 санат бойынша мал басы / Поголовье по 8 видам" })])
+  const stats = el("div", { class: "fq-stats-grid" }, [
+    el("article", { class: "fq-stat" }, [el("small", { text: "Жалпы мал басы" }), el("strong", { text: String(state.animals.length) }), el("span", { text: "тіркелген мал" })]),
+    el("article", { class: "fq-stat" }, [el("small", { text: "Мал топтары" }), el("strong", { text: String(groups) }), el("span", { text: "қалыптастырылған" })]),
+    el("article", { class: "fq-stat" }, [el("small", { text: "Ашық тапсырма" }), el("strong", { text: String(openTasks) }), el("span", { text: "орындалуы керек" })]),
+    el("article", { class: "fq-stat" }, [el("small", { text: "Каренция" }), el("strong", { text: String(activeWithdrawals) }), el("span", { text: "шектеудегі мал" })])
   ]);
-  const grid = el("div", { class: "cards-4" });
-  for (const sp of SPECIES_KEYS) {
-    const cnt = state.animals.filter((a) => a.species === sp).length;
-    grid.appendChild(el("div", { class: "card" }, [
-      el("div", { class: "muted", text: t(`species_${sp}`) }),
-      el("div", { class: "stat-num", text: String(cnt) })
+  root.appendChild(stats);
+
+  root.appendChild(el("div", { class: "fq-section-title" }, [
+    el("div", {}, [el("small", { text: "ЖЫЛДАМ ҚОЛЖЕТІМДІЛІК" }), el("h3", { text: "Негізгі бөлімдер" })])
+  ]));
+  const quick = el("div", { class: "fq-quick-grid" });
+  const items = [
+    ["✧", "AI көмекші", "Мал туралы ақпарат", "ai", "ai"],
+    ["♡", "Төлдеу", "Төлдеу күнін бақылау", "livestockHub", "birth"],
+    ["▦", "Күнтізбе", "Маңызды күндер", "livestockHub", "calendar"],
+    ["⚖", "Салмақ", "Өсу динамикасы", "livestockHub", "weight"],
+    ["▤", "Шығын журналы", "Кіріс пен шығыс", "reportsHub", "expenses"],
+    ["⌕", "Ауру белгілері", "Алғашқы ақпарат", "vetHub", "symptoms"]
+  ];
+  for (const [icon, title, desc, page, action] of items) {
+    quick.appendChild(el("button", { class: "fq-quick-card", type: "button", onClick: () => {
+      goToPage(page);
+      if (page === "livestockHub" && action !== "livestockHub") setTimeout(() => document.querySelector('[data-module="' + action + '"]')?.click(), 0);
+      if (page === "reportsHub" && action === "expenses") setTimeout(() => document.querySelector('[data-module="expenses"]')?.click(), 0);
+      if (page === "vetHub" && action === "symptoms") setTimeout(() => document.querySelector('[data-module="symptoms"]')?.click(), 0);
+    } }, [
+      el("span", { class: "fq-quick-icon", text: icon }),
+      el("strong", { text: title }),
+      el("small", { text: desc }),
+      el("span", { class: "fq-card-chevron", text: "›" })
     ]));
   }
-  panel.appendChild(grid);
-  root.appendChild(panel);
+  root.appendChild(quick);
+  root.appendChild(el("p", { class: "fq-local-note", text: "Офлайн әзірлеу режимі · Мәліметтер осы құрылғыда сақталады" }));
 }
 
 function statCard(icon, label, val) {
@@ -1380,6 +1411,143 @@ function renderVetPage(root) {
       text: "Сіздің рөліңіз (Малшы) тек шұғыл дабыл жіберуге арналған. Емдеу және каренцияны тек Ветеринар немесе Фермер-иесі тіркейді."
     }));
   }
+}
+
+// --- DOSAGRO-INSPIRED VETERINARY HUB ---
+function renderVetHub(root) {
+  root.appendChild(el("div", { class: "fq-page-intro" }, [
+    el("small", { text: "FARMER QAZ / ВЕТЕРИНАР" }),
+    el("h2", { text: "Ветеринария" }),
+    el("p", { text: "Малдың денсаулығын бақылау, емдеу жазбалары және профилактика." })
+  ]));
+  const grid = el("div", { class: "fq-module-list" });
+  const modules = [
+    ["✧","AI көмекші","Малдың жағдайын сипаттап, келесі қадам туралы ақпарат алыңыз.","ai"],
+    ["⌕","Белгілер анықтағышы","Ауру белгілері бойынша бастапқы ақпарат пен ескерту.","symptoms"],
+    ["💉","Емдеу","Укол мен дәрі уақытын, салым белгісін тіркеу.","vet"],
+    ["▤","Дәрі-дәрмек","Қолданылатын препараттар мен жарамдылық мерзімі.","medicines"],
+    ["♡","Денсаулық","Вакцина және препараттар тізімі.","health"],
+    ["▦","Вакцина күнтізбесі","Егу, құрт айдау және ескертулер.","vaccines"]
+  ];
+  for (const [icon,title,desc,id] of modules) {
+    grid.appendChild(el("button", { class: "fq-module-card", type: "button", "data-module": id, onClick: () => {
+      if (id === "vet" || id === "ai") { goToPage(id); return; }
+      openVetUtility(id);
+    } }, [
+      el("span", { class: "fq-module-icon", text: icon }),
+      el("span", { class: "fq-module-copy" }, [el("strong", { text: title }),el("small", { text: desc })]),
+      el("span", { class: "fq-card-chevron", text: "›" })
+    ]));
+  }
+  root.appendChild(grid);
+}
+function openVetUtility(kind) {
+  const names = { symptoms:"Белгілер анықтағышы", medicines:"Дәрі-дәрмек журналы", health:"Денсаулық жазбалары", vaccines:"Вакцина күнтізбесі" };
+  const title = names[kind] || "Ветеринария";
+  const panel = el("div", { class: "modal-back", role: "dialog", "aria-modal": "true" });
+  const card = el("div", { class: "modal fq-utility-modal" }, [
+    el("div", { class: "panel-head" }, [el("h3", { text: title }),el("button", { class:"btn btn-secondary",text:"✕",onClick:()=>panel.remove() })])
+  ]);
+  if (kind === "symptoms") {
+    const animal=el("select",{},[el("option",{value:"",text:"Малды таңдаңыз"}),...state.animals.map(a=>el("option",{value:a.id,text:a.earTag||a.id}))]);
+    const symptoms=el("textarea",{rows:"4",placeholder:"Байқалған белгілерді жазыңыз: тәбет, дене қызуы, тыныс алу, ақсау..."});
+    card.appendChild(el("p",{class:"muted",text:"Бұл құрал диагноз қоймайды. Ауыр немесе тез нашарлаған жағдайда ветеринарға дереу хабарласыңыз."}));
+    card.appendChild(fieldWrap("Мал",animal));card.appendChild(fieldWrap("Белгілер",symptoms));
+    card.appendChild(el("button",{class:"btn btn-primary",text:"Жазбаны сақтау",onClick:async()=>{if(!symptoms.value.trim()){showToast("Белгілерді енгізіңіз");return;}state.vetLogs.unshift({id:"sym_"+Date.now(),type:"symptoms",animalId:animal.value||null,symptoms:symptoms.value.trim(),createdAtMs:Date.now(),_syncStatus:"local"});await persistLocalSnapshot();panel.remove();showToast("Белгілер жазбасы сақталды");}}));
+  } else {
+    const form=el("form",{class:"form-grid"});
+    const animal=el("select",{},[el("option",{value:"",text:"Малды таңдаңыз"}),...state.animals.map(a=>el("option",{value:a.id,text:a.earTag||a.id}))]);
+    const name=el("input",{required:"true",placeholder:kind==="vaccines"?"Вакцина атауы":"Препарат / жазба атауы"});
+    const date=el("input",{type:"date",required:"true",value:localDateISO()});
+    const note=el("textarea",{rows:"2",placeholder:"Ескерту"});
+    form.appendChild(fieldWrap("Мал",animal));form.appendChild(fieldWrap(kind==="vaccines"?"Вакцина атауы":"Атауы",name));form.appendChild(fieldWrap("Күні",date));form.appendChild(fieldWrap("Ескерту",note));
+    form.appendChild(el("button",{class:"btn btn-primary",type:"submit",text:"Сақтау"}));
+    form.addEventListener("submit",async e=>{e.preventDefault();state.vetLogs.unshift({id:kind+"_"+Date.now(),type:kind,animalId:animal.value||null,name:name.value.trim(),date:date.value,note:note.value.trim(),createdAtMs:Date.now(),_syncStatus:"local"});await persistLocalSnapshot();panel.remove();showToast("Жазба сақталды");});
+    card.appendChild(form);
+  }
+  panel.appendChild(card);document.body.appendChild(panel);
+  panel.addEventListener("click",e=>{if(e.target===panel)panel.remove();});
+}
+
+// --- DOSAGRO-INSPIRED REPORTS HUB ---
+function renderReportsHub(root) {
+  root.appendChild(el("div", { class: "fq-page-intro" }, [
+    el("small", { text: "FARMER QAZ / ЕСЕП" }),
+    el("h2", { text: "Есеп және калькуляторлар" }),
+    el("p", { text: "Бордақы, сауын, рацион және шаруашылық қаржысын есептеңіз." })
+  ]));
+  const grid=el("div",{class:"fq-module-list"});
+  const modules=[
+    ["🐑","Бордақы қой","Қой бордақылауының шығыны мен болжамды пайдасы","sheep"],
+    ["🐂","Бордақы бұқа","Бордақы кезеңінің жем-шөбі, шығыны және табысы","bull"],
+    ["🐎","Жылқы (ет бағыты)","Ет бағытындағы бордақы есебі","horse"],
+    ["🥛","Сауын сиыр","Сүт көлемі, мерзімі және түсім есебі","milk"],
+    ["🌾","Сиыр рационы","Бір басқа тәуліктік азық мөлшері мен құны","ration"],
+    ["♡","Зекет калькуляторы","Мал саны бойынша ақпараттық есеп","zakat"],
+    ["▤","Шығын журналы","Шаруашылықтың күнделікті шығындары","expenses"],
+    ["₸","Несие калькуляторы","Айлық төлем мен жалпы артық төлем","loan"],
+    ["◆","Менің бағаларым","Өз өңіріңіздегі сатып алу/сату бағаларын енгізу","prices"],
+    ["⇧","Есеп шығару","Мал есебін CSV түрінде экспорттау","export"]
+  ];
+  for(const [icon,title,desc,id] of modules) grid.appendChild(el("button",{class:"fq-module-card",type:"button","data-module":id,onClick:()=>openFarmCalculator(id,title)},[
+    el("span",{class:"fq-module-icon",text:icon}),el("span",{class:"fq-module-copy"},[el("strong",{text:title}),el("small",{text:desc})]),el("span",{class:"fq-card-chevron",text:"›"})
+  ]));
+  root.appendChild(grid);
+}
+function openFarmCalculator(kind,title) {
+  const overlay=el("div",{class:"modal-back",role:"dialog","aria-modal":"true"});
+  const modal=el("div",{class:"modal fq-utility-modal"},[el("div",{class:"panel-head"},[el("h3",{text:title}),el("button",{class:"btn btn-secondary",text:"✕",onClick:()=>overlay.remove()})])]);
+  const form=el("form",{class:"form-grid"});
+  const fields=[];
+  const add=(label,placeholder,type="number",step="0.01")=>{const input=el("input",{type,placeholder,step,min:type==="number"?"0":undefined,required:"true"});fields.push(input);form.appendChild(fieldWrap(label,input));return input;};
+  let result=el("div",{class:"fq-calc-result",text:"Нәтиже енгізілген деректер бойынша көрсетіледі."});
+  if(["sheep","bull","horse"].includes(kind)){
+    const head=add("Мал саны (бас)","Мысалы: 20","number","1");
+    const buy=add("Сатып алу бағасы (₸/бас)","Мысалы: 80000");
+    const sell=add("Сату бағасы (₸/бас)","Мысалы: 120000");
+    const feed=add("Азық шығыны (₸/бас)","Мысалы: 15000");
+    form.addEventListener("submit",e=>{e.preventDefault();const n=+head.value,b=+buy.value,s=+sell.value,f=+feed.value;const cost=n*(b+f),income=n*s;result.textContent="Жалпы шығын: "+cost.toLocaleString("ru-RU")+" ₸ · Түсім: "+income.toLocaleString("ru-RU")+" ₸ · Болжамды нәтиже: "+(income-cost).toLocaleString("ru-RU")+" ₸";});
+  }else if(kind==="milk"){
+    const cows=add("Сауын сиыр саны","Мысалы: 12","number","1");
+    const litres=add("Бір сиырдың тәуліктік сүті (л)","Мысалы: 18");
+    const price=add("Сүт бағасы (₸/л)","Мысалы: 220");
+    const days=add("Есеп кезеңі (күн)","30","number","1");
+    form.addEventListener("submit",e=>{e.preventDefault();const total=+cows.value*+litres.value*+price.value*+days.value;result.textContent="Кезеңдік сүт көлемі: "+(+cows.value*+litres.value*+days.value).toLocaleString("ru-RU")+" л · Болжамды түсім: "+total.toLocaleString("ru-RU")+" ₸";});
+  }else if(kind==="ration"){
+    const qty=add("Бір басқа тәуліктік азық (кг)","Мысалы: 12");
+    const price=add("Азықтың 1 кг бағасы (₸)","Мысалы: 45");
+    const count=add("Мал саны","Мысалы: 15","number","1");
+    form.addEventListener("submit",e=>{e.preventDefault();result.textContent="Тәуліктік азық: "+(+qty.value*+count.value).toFixed(1)+" кг · Тәуліктік құны: "+(+qty.value*+price.value*+count.value).toLocaleString("ru-RU")+" ₸";});
+  }else if(kind==="loan"){
+    const amount=add("Несие сомасы (₸)","Мысалы: 1000000");
+    const months=add("Мерзімі (ай)","12","number","1");
+    const rate=add("Жылдық мөлшерлеме (%)","18");
+    form.addEventListener("submit",e=>{e.preventDefault();const p=+amount.value,r=+rate.value/1200,n=+months.value;if(!n)return;const pay=r? p*r*Math.pow(1+r,n)/(Math.pow(1+r,n)-1):p/n;result.textContent="Айлық төлем: "+pay.toFixed(0)+" ₸ · Жалпы төлем: "+(pay*n).toFixed(0)+" ₸";});
+  }else if(kind==="zakat"){
+    const cattle=add("Ірі қара саны","Бас саны","number","1");
+    const sheep=add("Қой-ешкі саны","Бас саны","number","1");
+    const camels=add("Түйе саны","Бас саны","number","1");
+    form.addEventListener("submit",e=>{e.preventDefault();result.textContent="Енгізілген мал: "+(+cattle.value+ +sheep.value+ +camels.value)+" бас. Зекет міндетін нақтылау үшін діни талаптар мен малдың шарттарын маманнан тексеріңіз.";});
+  }else if(kind==="expenses"){
+    const label=el("input",{placeholder:"Шығын атауы",required:"true"});
+    const amount=add("Сома (₸)","Мысалы: 15000");
+    const date=el("input",{type:"date",value:localDateISO(),required:"true"});
+    form.appendChild(fieldWrap("Шығын атауы",label));form.appendChild(fieldWrap("Күні",date));
+    form.addEventListener("submit",async e=>{e.preventDefault();const row={id:"expense_"+Date.now(),type:"expense",label:label.value.trim(),amount:+amount.value,date:date.value,createdAtMs:Date.now()};state.vetLogs.unshift(row);await persistLocalSnapshot();result.textContent="Шығын сақталды: "+row.label+" — "+row.amount.toLocaleString("ru-RU")+" ₸";});
+  }else if(kind==="prices"){
+    const product=el("input",{placeholder:"Өнім атауы",required:"true"});
+    const price=add("Бағасы (₸)","Мысалы: 2500");
+    form.appendChild(fieldWrap("Өнім",product));
+    form.addEventListener("submit",async e=>{e.preventDefault();state.vetLogs.unshift({id:"price_"+Date.now(),type:"price",product:product.value.trim(),price:+price.value,createdAtMs:Date.now()});await persistLocalSnapshot();result.textContent="Баға жергілікті түрде сақталды.";});
+  }else if(kind==="export"){
+    const headers=["ID","EarTag","Species","Breed","Sex","WeightKg","Group"];
+    const rows=state.animals.map(a=>[a.id,a.earTag,a.species,a.breed,a.sex,a.weightKg,a.group]);
+    downloadSafeCsv("farmer_qaz_report_"+localDateISO()+".csv",headers,rows);
+    result.textContent="Мал есебі CSV файлы ретінде шығарылды.";
+  }
+  if(kind!=="export") form.appendChild(el("button",{type:"submit",class:"btn btn-primary",text:"Есептеу"}));
+  modal.appendChild(form);modal.appendChild(result);overlay.appendChild(modal);document.body.appendChild(overlay);
+  overlay.addEventListener("click",e=>{if(e.target===overlay)overlay.remove();});
 }
 
 // --- PAGE 6: TASKS (P0 #1 completedAtMs Alignment + P1 #7 Proper Assignee Selection) ---
