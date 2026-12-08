@@ -102,3 +102,32 @@ tr:last-child td{border-bottom:0}
   .form-grid{grid-template-columns:1fr}
   .field.full{grid-column:auto}
 }
+
+
+/* FARMER QAZ five-tab mobile-first navigation */
+.nav button{width:100%;min-height:44px}
+.nav-icon{width:25px;text-align:center;font-size:17px}
+.nav-label{font-size:13px}
+.module-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-bottom:18px}
+.module-card{display:flex;align-items:center;gap:13px;min-height:94px;padding:16px;text-align:left;background:#fff;border:1px solid var(--line);border-radius:16px;color:var(--ink);box-shadow:var(--shadow)}
+.module-card:hover{border-color:#9ac9aa;background:#fbfefc}
+.module-icon{width:44px;height:44px;flex:0 0 44px;border-radius:13px;display:grid;place-items:center;background:var(--pale);font-size:21px;color:var(--green)}
+.module-copy{display:grid;gap:5px;min-width:0}
+.module-copy strong{font-size:14px}
+.module-copy small{font-size:11px;line-height:1.4;color:var(--muted)}
+.module-arrow{margin-left:auto;color:var(--muted);font-size:24px}
+.mobile-tabbar{display:none}
+.learning-note{font-size:12px;margin-top:8px}
+@media(max-width:720px){
+  .main{padding:0 14px 104px}
+  .topbar{padding:9px 0;margin-bottom:16px}
+  .top-right{gap:6px}
+  .top-right #logoutBtn{padding:7px 9px}
+  .mobile-tabbar{position:fixed;display:flex;left:10px;right:10px;bottom:calc(8px + env(safe-area-inset-bottom));z-index:35;justify-content:space-around;gap:3px;padding:7px 5px;background:rgba(255,255,255,.97);border:1px solid var(--line);border-radius:18px;box-shadow:0 8px 30px rgba(18,45,29,.16);backdrop-filter:blur(14px)}
+  .mobile-tab{display:flex;flex:1;min-width:0;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:5px 2px;background:transparent;color:#718077;border-radius:11px}
+  .mobile-tab.active{background:var(--pale);color:var(--green)}
+  .mobile-tab .nav-icon{width:auto;font-size:18px;line-height:1.1}
+  .mobile-tab .nav-label{font-size:9px;font-weight:700;white-space:nowrap}
+  .module-grid{grid-template-columns:1fr;gap:10px}
+  .module-card{min-height:80px;padding:13px}
+}
