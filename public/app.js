@@ -44,7 +44,7 @@ const I18N = {
     nav_livestockHub: "Малым",
     nav_vetHub: "Ветеринар",
     nav_reportsHub: "Есеп",
-    nav_learning: "Оқу",
+    nav_learning: "Агро әлем",
     nav_livestock: "Мал базасы (8 түр)",
     nav_ai: "AI мал тіркеу",
     nav_scanner: "Сырға сканері",
@@ -107,7 +107,7 @@ const I18N = {
     nav_livestockHub: "Мой скот",
     nav_vetHub: "Ветеринар",
     nav_reportsHub: "Отчёты",
-    nav_learning: "Обучение",
+    nav_learning: "Агро мир",
     nav_livestock: "База животных (8 видов)",
     nav_ai: "AI-регистрация",
     nav_scanner: "Сканер бирок",
@@ -155,6 +155,7 @@ let state = {
   animals: [],
   animalsCursor: null,
   vetLogs: [],
+  agroPosts: [],
   tasks: [],
   members: [],
   outboxCount: 0,
@@ -172,6 +173,7 @@ function resetSessionState() {
   state.animals = [];
   state.animalsCursor = null;
   state.vetLogs = [];
+  state.agroPosts = [];
   state.tasks = [];
   state.members = [];
   state.outboxCount = 0;
@@ -356,6 +358,7 @@ async function persistLocalSnapshot() {
     farmId: state.farm.id,
     animals: state.animals,
     vetLogs: state.vetLogs,
+    agroPosts: state.agroPosts,
     tasks: state.tasks,
     members: state.members,
     updatedAt: Date.now()
@@ -367,6 +370,7 @@ async function restoreLocalSnapshot(uid, farmId) {
   if (snap) {
     state.animals = snap.animals || [];
     state.vetLogs = snap.vetLogs || [];
+    state.agroPosts = snap.agroPosts || [];
     state.tasks = snap.tasks || [];
     state.members = snap.members || [];
   }
@@ -657,7 +661,7 @@ function renderNav() {
     { id: "dashboard", icon: "⌂", key: "nav_dashboard", roles: ["owner", "shepherd", "vet", "worker"] },
     { id: "livestockHub", icon: "🐄", key: "nav_livestockHub", roles: ["owner", "shepherd", "vet", "worker"] },
     { id: "vetHub", icon: "✚", key: "nav_vetHub", roles: ["owner", "vet", "shepherd"] },
-    { id: "reportsHub", icon: "▤", key: "nav_reportsHub", roles: ["owner"] },
+    { id: "reportsHub", icon: "▤", key: "nav_reportsHub", roles: ["owner", "shepherd", "vet", "worker"] },
     { id: "learning", icon: "▣", key: "nav_learning", roles: ["owner", "shepherd", "vet", "worker"] }
   ];
   const mobileNav = document.getElementById("mobileTabBar");
@@ -859,31 +863,96 @@ function openLivestockUtility(kind,title) {
 }
 
 // --- LEARNING TAB ---
+const AGRO_EDITORIAL = [
+  {id:"ed_1",kind:"article",category:"КЕҢЕС",title:"Қыста малға су беруді неге бақылау керек?",body:"Суару тәртібі малдың азықты тұтынуына және жалпы жағдайына әсер етеді. Суаттың тазалығын, мұздап қалмауын және судың қолжетімділігін күн сайын тексеріңіз.",author:"FARMER QAZ редакциясы",date:"Бүгін",icon:"💧"},
+  {id:"ed_2",kind:"article",category:"МАЛ КҮТІМІ",title:"Жаңа туған төлді бақылаудың қысқа тізімі",body:"Төлдің тынысын, белсенділігін, уыз қабылдауын және кіндік күтімін бақылаңыз. Әлсіздік байқалса, ветеринарға жүгініңіз.",author:"FARMER QAZ редакциясы",date:"Нұсқаулық",icon:"🐄"},
+  {id:"ed_3",kind:"article",category:"АЗЫҚТАНДЫРУ",title:"Азық қорын алдын ала есептеу",body:"Бір басқа тәуліктік азық мөлшерін мал санына және жоспарланған күнге көбейтіп, қорды тұрақты түгендеп отырыңыз.",author:"FARMER QAZ редакциясы",date:"Практикалық кеңес",icon:"🌾"}
+];
 function renderLearningPage(root) {
-  root.appendChild(el("div", { class: "page-head" }, [
-    el("div", {}, [
-      el("h2", { text: t("nav_learning") }),
-      el("span", { class: "muted", text: "Мал шаруашылығына арналған пайдалы материалдар" })
-    ])
+  const tabs=[["feed","Лента"],["questions","Сұрақтар"],["market","Нарық"],["learn","Білім"]];
+  let active="feed";
+  root.appendChild(el("div",{class:"fq-page-intro"},[
+    el("small",{text:"FARMER QAZ / COMMUNITY"}),
+    el("h2",{text:"Агро әлем"}),
+    el("p",{text:"Малшылардың тәжірибесі, пайдалы кеңестер және ауыл шаруашылығы жаңалықтары."})
   ]));
-  const topics = [
-    ["🐄", "Ірі қараны күтіп-бағу", "Азықтандыру, суару, қора-жай және күнделікті бақылау."],
-    ["🐑", "Қой шаруашылығы", "Топтау, жайылымды пайдалану және төлді күтіп-баптау."],
-    ["🩺", "Ветеринариялық профилактика", "Вакцина күнтізбесін жүргізу және ауру белгілерін ерте байқау."],
-    ["🌾", "Азық пен рацион", "Азық қорын есептеу және рационды маманмен бірге жоспарлау."],
-    ["📋", "Шаруашылық есебі", "Мал қозғалысын, салмақты және өнімділікті жүйелі тіркеу."]
-  ];
-  const list = el("div", { class: "module-grid learning-grid" });
-  for (const [icon, title, desc] of topics) {
-    list.appendChild(el("article", { class: "module-card learning-card" }, [
-      el("span", { class: "module-icon", text: icon }),
-      el("span", { class: "module-copy" }, [el("strong", { text: title }), el("small", { text: desc })])
-    ]));
-  }
-  root.appendChild(list);
-  root.appendChild(el("p", { class: "muted learning-note", text: "Ескерту: бұл бөлімдегі материалдар жалпы ақпарат береді. Диагноз бен емді ветеринар маман анықтайды." }));
+  const tabbar=el("div",{class:"fq-agro-tabs"});
+  const content=el("div",{class:"fq-agro-content"});
+  const draw=()=>{
+    tabbar.innerHTML="";
+    for(const [id,label] of tabs) tabbar.appendChild(el("button",{class:"fq-agro-tab"+(active===id?" active":""),type:"button",text:label,onClick:()=>{active=id;draw();}}));
+    content.innerHTML="";
+    if(active==="feed"){
+      content.appendChild(el("button",{class:"fq-compose-card",type:"button",onClick:()=>openAgroPostModal("post")},[
+        el("span",{class:"fq-compose-avatar",text:"🌱"}),
+        el("span",{class:"fq-compose-placeholder",text:"Шаруашылығыңызда не жаңалық? Бөлісіңіз..."}),
+        el("span",{class:"fq-compose-plus",text:"＋"})
+      ]));
+      const posts=[...AGRO_EDITORIAL,...state.agroPosts.filter(p=>p.kind!=="listing"&&p.kind!=="question")].sort((x,y)=>(y.createdAtMs||0)-(x.createdAtMs||0));
+      posts.forEach(p=>content.appendChild(renderAgroPost(p)));
+    } else if(active==="questions"){
+      content.appendChild(el("button",{class:"fq-primary-wide",type:"button",text:"+ Сұрақ қою",onClick:()=>openAgroPostModal("question")}));
+      const posts=state.agroPosts.filter(p=>p.kind==="question");
+      if(!posts.length) content.appendChild(emptyAgro("Әзірге сұрақ жоқ","Алғашқы сұрақты қойып, малшылармен тәжірибе бөлісіңіз."));
+      posts.forEach(p=>content.appendChild(renderAgroPost(p)));
+    } else if(active==="market"){
+      content.appendChild(el("button",{class:"fq-primary-wide",type:"button",text:"+ Хабарландыру қосу",onClick:()=>openAgroPostModal("listing")}));
+      const posts=state.agroPosts.filter(p=>p.kind==="listing");
+      if(!posts.length) content.appendChild(emptyAgro("Нарық әзірге бос","Мал, жем-шөп немесе ауыл шаруашылығы өнімін ұсынуға болады."));
+      posts.forEach(p=>content.appendChild(renderAgroPost(p)));
+    } else {
+      const topics=[["🐄","Ірі қара шаруашылығы","Азықтандыру, тұқым, төл өсіру және өнімділік."],["🐑","Қой және ешкі","Жайылым, бордақылау, жүн және төл күтімі."],["🐎","Жылқы шаруашылығы","Жылқыны күтіп-бағу, азықтандыру және көбейту."],["🐪","Түйе шаруашылығы","Түйе күтімі, сүт және ет бағыттары."],["🐔","Құс шаруашылығы","Құс азығы, күтімі және өнім алу."],["🩺","Ветеринариялық сауат","Профилактика, бақылау және маманға жүгіну."]];
+      for(const [icon,title,desc] of topics) content.appendChild(el("article",{class:"fq-module-card fq-learning-topic"},[el("span",{class:"fq-module-icon",text:icon}),el("span",{class:"fq-module-copy"},[el("strong",{text:title}),el("small",{text:desc})])]));
+      content.appendChild(el("p",{class:"fq-local-note",text:"Оқу материалдары кезең-кезеңімен толықтырылады. Ветеринариялық диагнозды маман қояды."}));
+    }
+  };
+  root.appendChild(tabbar);root.appendChild(content);draw();
 }
-
+function emptyAgro(title,desc){return el("div",{class:"fq-empty-state"},[el("strong",{text:title}),el("p",{text:desc})]);}
+function renderAgroPost(post){
+  const card=el("article",{class:"fq-post-card"});
+  card.appendChild(el("div",{class:"fq-post-head"},[
+    el("span",{class:"fq-post-avatar",text:post.icon||"🌱"}),
+    el("span",{class:"fq-post-author"},[el("strong",{text:post.author||"FARMER QAZ қолданушысы"}),el("small",{text:post.date||"Жаңа жарияланым"})]),
+    el("span",{class:"fq-post-kind",text:post.category||(post.kind==="question"?"СҰРАҚ":post.kind==="listing"?"НАРЫҚ":"ЖАЗБА")})
+  ]));
+  if(post.title)card.appendChild(el("h3",{class:"fq-post-title",text:post.title}));
+  if(post.body)card.appendChild(el("p",{class:"fq-post-body",text:post.body}));
+  if(post.kind==="listing"){
+    card.appendChild(el("div",{class:"fq-listing-price",text:(Number(post.price)||0).toLocaleString("ru-RU")+" ₸"}));
+    card.appendChild(el("small",{class:"fq-post-meta",text:[post.location,post.contact].filter(Boolean).join(" · ")||"Байланыс мәліметі көрсетілмеген"}));
+  }
+  const actions=el("div",{class:"fq-post-actions"});
+  const liked=(post.likes||[]).includes("local_owner");
+  actions.appendChild(el("button",{type:"button",class:"fq-post-action"+(liked?" selected":""),text:"♥ "+(post.likes?.length||0),onClick:async()=>{post.likes=post.likes||[];post.likes=liked?post.likes.filter(x=>x!=="local_owner"):[...post.likes,"local_owner"];await persistLocalSnapshot();goToPage("learning");}}));
+  actions.appendChild(el("button",{type:"button",class:"fq-post-action",text:"↗ Бөлісу",onClick:()=>{if(navigator.share)navigator.share({title:post.title||"FARMER QAZ",text:post.body||"",url:location.href}).catch(()=>{});else showToast("Бөлісу үшін браузер мәзірін пайдаланыңыз");}}));
+  card.appendChild(actions);return card;
+}
+function openAgroPostModal(kind){
+  const overlay=el("div",{class:"modal-back",role:"dialog","aria-modal":"true"});
+  const labels={post:"Жазба жариялау",question:"Сұрақ қою",listing:"Нарыққа хабарландыру"};
+  const modal=el("div",{class:"modal fq-utility-modal"},[el("div",{class:"panel-head"},[el("h3",{text:labels[kind]}),el("button",{class:"btn btn-secondary",text:"✕",onClick:()=>overlay.remove()})])]);
+  const form=el("form",{class:"form-grid"});
+  const title=el("input",{placeholder:kind==="question"?"Сұрағыңыздың тақырыбы":kind==="listing"?"Мысалы: Еділбай қой сатылады":"Тақырып (міндетті емес)",required:kind!=="post"});
+  const body=el("textarea",{rows:"4",placeholder:kind==="question"?"Мәселені толық сипаттаңыз":kind==="listing"?"Малдың/өнімнің сипаттамасы, саны, жағдайы":"Өз тәжірибеңізбен немесе жаңалығыңызбен бөлісіңіз...",required:"true"});
+  form.appendChild(fieldWrap("Тақырып",title));form.appendChild(fieldWrap(kind==="listing"?"Сипаттамасы":"Мәтін",body));
+  let price=null,place=null,contact=null;
+  if(kind==="listing"){
+    price=el("input",{type:"number",min:"0",step:"1",placeholder:"Бағасы (₸)",required:"true"});
+    place=el("input",{placeholder:"Облыс / аудан / ауыл"});
+    contact=el("input",{placeholder:"Байланыс тәсілі (міндетті емес)"});
+    form.appendChild(fieldWrap("Бағасы (₸)",price));form.appendChild(fieldWrap("Орналасқан жері",place));form.appendChild(fieldWrap("Байланыс",contact));
+  }
+  form.appendChild(el("button",{type:"submit",class:"btn btn-primary",text:"Жариялау"}));
+  form.addEventListener("submit",async e=>{
+    e.preventDefault();
+    const item={id:"agro_"+Date.now(),kind,title:title.value.trim(),body:body.value.trim(),author:"Менің шаруашылығым",date:localDateISO(),createdAtMs:Date.now(),likes:[],icon:kind==="question"?"❓":kind==="listing"?"🛒":"🌱",category:kind==="question"?"СҰРАҚ":kind==="listing"?"НАРЫҚ":"ҚОЛДАНУШЫ ЖАЗБАСЫ"};
+    if(price)item.price=Number(price.value);if(place)item.location=place.value.trim();if(contact)item.contact=contact.value.trim();
+    state.agroPosts.unshift(item);await persistLocalSnapshot();overlay.remove();goToPage("learning");showToast("Жарияланым осы құрылғыда сақталды");
+  });
+  modal.appendChild(form);overlay.appendChild(modal);document.body.appendChild(overlay);
+  overlay.addEventListener("click",e=>{if(e.target===overlay)overlay.remove();});
+}
 // --- PAGE 2: LIVESTOCK ---
 function renderLivestock(root) {
   let searchQ = "";
