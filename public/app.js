@@ -175,6 +175,66 @@ let fqLocationUnsubscribe = null;
 let fqLocationSharing = false;
 let fqLastLocationPublishAt = 0;
 
+async function getFqCurrentPosition(options={}) {
+  const isNative=Boolean(window.Capacitor?.isNativePlatform?.());
+  if(isNative){
+    const {Geolocation}=await import("@capacitor/geolocation");
+    let permission=await Geolocation.checkPermissions();
+    if(permission.location!=="granted" && permission.coarseLocation!=="granted"){
+      permission=await Geolocation.requestPermissions();
+    }
+    if(permission.location!=="granted" && permission.coarseLocation!=="granted"){
+      throw Object.assign(new Error("LOCATION_PERMISSION_DENIED"),{code:1});
+    }
+    const result=await Geolocation.getCurrentPosition({
+      enableHighAccuracy:true,timeout:30000,maximumAge:5000,...options
+    });
+    return {coords:result.coords,timestamp:result.timestamp||Date.now()};
+  }
+  return await new Promise((resolve,reject)=>{
+    if(!navigator.geolocation){reject(Object.assign(new Error("GEOLOCATION_UNAVAILABLE"),{code:2}));return;}
+    navigator.geolocation.getCurrentPosition(resolve,reject,{
+      enableHighAccuracy:true,timeout:30000,maximumAge:5000,...options
+    });
+  });
+}
+
+async function startFqPositionWatch(onPosition,onError) {
+  const isNative=Boolean(window.Capacitor?.isNativePlatform?.());
+  if(isNative){
+    const {Geolocation}=await import("@capacitor/geolocation");
+    let permission=await Geolocation.checkPermissions();
+    if(permission.location!=="granted" && permission.coarseLocation!=="granted"){
+      permission=await Geolocation.requestPermissions();
+    }
+    if(permission.location!=="granted" && permission.coarseLocation!=="granted"){
+      throw Object.assign(new Error("LOCATION_PERMISSION_DENIED"),{code:1});
+    }
+    const id=await Geolocation.watchPosition({enableHighAccuracy:true,timeout:30000,maximumAge:5000},(position,error)=>{
+      if(error){onError(error);return;}
+      if(position)onPosition({coords:position.coords,timestamp:position.timestamp||Date.now()});
+    });
+    return {native:true,id};
+  }
+  if(!navigator.geolocation)throw Object.assign(new Error("GEOLOCATION_UNAVAILABLE"),{code:2});
+  const id=navigator.geolocation.watchPosition(onPosition,onError,{
+    enableHighAccuracy:true,timeout:30000,maximumAge:5000
+  });
+  return {native:false,id};
+}
+
+async function clearFqPositionWatch(handle) {
+  if(!handle)return;
+  if(handle.native){
+    const {Geolocation}=await import("@capacitor/geolocation");
+    await Geolocation.clearWatch({id:handle.id});
+  }else if(navigator.geolocation){
+    navigator.geolocation.clearWatch(handle.id);
+  }
+}
+
+
+
 function resetSessionState() {
   stopFqLocationSharing(true);
   if (fqLocationUnsubscribe) { fqLocationUnsubscribe(); fqLocationUnsubscribe = null; }
@@ -736,9 +796,10 @@ function goToPage(pageId) {
 
 // --- HERD MAP: interactive map + phone location + offline pasture pins ---
 function stopFqLocationSharing(removeRemote = false) {
-  if (fqLocationWatchId !== null && navigator.geolocation) {
-    navigator.geolocation.clearWatch(fqLocationWatchId);
-    fqLocationWatchId = null;
+  if (fqLocationWatchId !== null) {
+    const watchHandle=fqLocationWatchId;
+    fqLocationWatchId=null;
+    clearFqPositionWatch(watchHandle).catch(()=>{});
   }
   const shouldRemove = removeRemote && state.mode === "cloud" && state.fb && state.user && state.farm?.id;
   if (shouldRemove) {
@@ -888,32 +949,30 @@ function renderHerdMapPage(root) {
   }
 
   function locatePhone(){
-    if(!navigator.geolocation){status.textContent="Бұл құрылғы геолокацияны қолдамайды.";showToast("GPS қолжетімсіз");return;}
     locateBtn.disabled=true;locateBtn.textContent="Орныңыз анықталуда...";
-    status.textContent="Телефон GPS рұқсатын күтіп тұр. Рұқсат беріңіз...";
-    navigator.geolocation.getCurrentPosition(pos=>{
+    status.textContent="Android GPS рұқсатын сұрап жатыр. Рұқсат беріңіз...";
+    getFqCurrentPosition({enableHighAccuracy:true,timeout:30000,maximumAge:5000}).then(pos=>{
       showPhonePosition(pos,true);
       locateBtn.disabled=false;locateBtn.textContent="◎ Менің орналасқан жерім";
-    },err=>{
+    }).catch(err=>{
       const msg=err.code===1
-        ?"Орналасқан жерге рұқсат берілмеді. Телефон баптауларынан FARMER QAZ үшін Location рұқсатын қосыңыз."
+        ?"GPS рұқсаты берілмеді. Android баптауларынан FARMER QAZ → Рұқсаттар → Орналасқан жерді қосыңыз."
         :err.code===2
-          ?"GPS сигналы табылмады. Телефонның Location қызметін қосып, ашық жерде қайталап көріңіз."
-          :"GPS сұрауының уақыты аяқталды. Қайта көріңіз.";
+          ?"GPS қызметі қолжетімсіз. Телефонның Location қызметін қосып, ашық жерде қайталап көріңіз."
+          :"GPS сигналы алынбады немесе уақыт аяқталды. Location қызметін қосып, қайта көріңіз.";
       status.textContent=msg;locateBtn.disabled=false;locateBtn.textContent="◎ Менің орналасқан жерім";
-      showToast("Телефон орнын анықтау мүмкін болмады");
-    },{enableHighAccuracy:true,timeout:25000,maximumAge:10000});
+      showToast("Телефонның нақты орнын анықтау мүмкін болмады");
+    });
   }
 
   function startSharingFromUi(){
     if(state.mode!=="cloud"||!state.fb||!state.user||!state.farm||state.farm.id==="none"){
       showToast("Орналасуды басқа малшылармен бөлісу үшін Firebase арқылы кіріңіз.");return;
     }
-    if(!navigator.geolocation){showToast("Бұл құрылғы GPS қызметін қолдамайды.");return;}
     fqLocationSharing=true;shareBtn.textContent="Орналасуды бөлісуді тоқтату";
-    status.textContent="Орналасуды бөлісу қосылды. GPS рұқсатын беріңіз.";
+    status.textContent="Android GPS рұқсатын сұрап жатыр. Орналасуды бөлісуге рұқсат беріңіз.";
     const {doc,setDoc}=state.fb;
-    fqLocationWatchId=navigator.geolocation.watchPosition(async pos=>{
+    startFqPositionWatch(async pos=>{
       if(!fqLocationSharing)return;
       showPhonePosition(pos,false);
       const now=Date.now();
@@ -938,7 +997,14 @@ function renderHerdMapPage(root) {
       fqLocationSharing=false;fqLocationWatchId=null;shareBtn.textContent="Орналасқан жерімді бөлісу";
       status.textContent=err.code===1?"GPS рұқсаты берілмеді. Бөлісу қосылмады.":"GPS сигналы табылмады. Орналасуды бөлісу тоқтатылды.";
       showToast("GPS арқылы бөлісу іске қосылмады");
-    },{enableHighAccuracy:true,timeout:25000,maximumAge:10000});
+    }).then(handle=>{
+      if(fqLocationSharing)fqLocationWatchId=handle;
+      else clearFqPositionWatch(handle).catch(()=>{});
+    }).catch(err=>{
+      fqLocationSharing=false;fqLocationWatchId=null;shareBtn.textContent="Орналасқан жерімді бөлісу";
+      status.textContent=err.code===1?"Android GPS рұқсаты берілмеді. Баптаулардан Location рұқсатын қосыңыз.":"GPS бақылауын іске қосу мүмкін болмады.";
+      showToast("GPS арқылы бөлісу қосылмады");
+    });
   }
 
   async function stopSharingFromUi(){
