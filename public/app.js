@@ -921,7 +921,7 @@ function renderHerdMapPage(root) {
       fqLastLocationPublishAt=now;
       const payload={
         uid:state.user.uid,
-        name:String(state.user.name||state.user.email||"Малшы").slice(0,80),
+        name:String((state.members.find(m=>m.uid===state.user.uid)||{}).name||state.user.name||"Малшы").slice(0,80),
         lat:pos.coords.latitude,
         lng:pos.coords.longitude,
         accuracy:Math.min(10000,Math.max(0,Number(pos.coords.accuracy)||0)),
