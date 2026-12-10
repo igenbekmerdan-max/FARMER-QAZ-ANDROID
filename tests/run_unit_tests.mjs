@@ -165,7 +165,7 @@ runTest("P2-13: Live location sharing is consent-based and scoped to the active 
   assert.ok(appText.includes("function startSharingFromUi()"), "Map must expose an explicit opt-in sharing action");
   assert.ok(appText.includes("function stopSharingFromUi()"), "Map must allow users to stop sharing");
   assert.ok(appText.includes('onSnapshot(collection(state.fb.db,"farms/"+state.farm.id+"/locations")'), "Map must subscribe to live shared locations");
-  assert.ok(appText.includes("navigator.geolocation.watchPosition"), "Sharing must follow the user's current GPS position");
+  assert.ok(appText.includes("startFqPositionWatch(async pos=>"), "Sharing must follow the current GPS position through the native/browser adapter");
 });
 
 runTest("P2-14: Map centers on the real GPS fix instead of treating a default country view as the user's location", () => {
