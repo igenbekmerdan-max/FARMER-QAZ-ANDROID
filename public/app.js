@@ -580,14 +580,19 @@ function startOutboxRetryScheduler() {
 
 // --- FIREBASE LOADER ---
 function getStoredFirebaseConfig() {
+  const builtIn = window.__firebase_config;
+  let stored = null;
   try {
     const raw = localStorage.getItem("fq_firebase_config");
-    if (raw) return JSON.parse(raw);
-  } catch { /* ignore */ }
-  if (typeof window.__firebase_config === "object" && window.__firebase_config?.apiKey) {
-    return window.__firebase_config;
+    if (raw) stored = JSON.parse(raw);
+  } catch { /* ignore malformed local config */ }
+
+  // Prefer the configured FARMER QAZ project. A stale local config from the
+  // previous Firebase project must not silently reconnect users to old data.
+  if (builtIn?.apiKey && builtIn?.projectId === "farmer-qaz-ba173") {
+    return stored?.projectId === builtIn.projectId ? stored : builtIn;
   }
-  return null;
+  return stored?.apiKey ? stored : (builtIn?.apiKey ? builtIn : null);
 }
 
 async function initFirebaseIfConfigured() {
@@ -2383,13 +2388,13 @@ function wireEvents() {
 
 // FARMER QAZ Firebase project configuration
 window.__firebase_config = {
-  apiKey: "AIzaSyAt6L086NDd2nFA0DNaulNVD7btofbw28g",
-  authDomain: "farmer-qaz.firebaseapp.com",
-  projectId: "farmer-qaz",
-  storageBucket: "farmer-qaz.firebasestorage.app",
-  messagingSenderId: "827224127592",
-  appId: "1:827224127592:web:79e0da842bdca4425de3dd",
-  measurementId: "G-WLBC2485D5"
+  apiKey: "AIzaSyCQfY_LKSWuKy2nsKBINtduYztSSQaPYcc",
+  authDomain: "farmer-qaz-ba173.firebaseapp.com",
+  projectId: "farmer-qaz-ba173",
+  storageBucket: "farmer-qaz-ba173.firebasestorage.app",
+  messagingSenderId: "379864086922",
+  appId: "1:379864086922:web:0b1badd089d5888b71b073",
+  measurementId: "G-QMRPCNYQZJ"
 };
 
 // --- BOOT ---
