@@ -169,7 +169,15 @@ let state = {
 
 let outboxRetryTimer = null;
 
+// Consent-based live location sharing (foreground while the app is open).
+let fqLocationWatchId = null;
+let fqLocationUnsubscribe = null;
+let fqLocationSharing = false;
+let fqLastLocationPublishAt = 0;
+
 function resetSessionState() {
+  stopFqLocationSharing(true);
+  if (fqLocationUnsubscribe) { fqLocationUnsubscribe(); fqLocationUnsubscribe = null; }
   state.user = null;
   state.farm = null;
   state.roles = [];
@@ -697,6 +705,10 @@ function renderNav() {
 }
 
 function goToPage(pageId) {
+  if (pageId !== "map" && fqLocationUnsubscribe) {
+    fqLocationUnsubscribe();
+    fqLocationUnsubscribe = null;
+  }
   state.page = pageId;
   document.getElementById("pageCrumb").textContent = t(`nav_${pageId}`);
   renderNav();
@@ -723,25 +735,44 @@ function goToPage(pageId) {
 
 
 // --- HERD MAP: interactive map + phone location + offline pasture pins ---
+function stopFqLocationSharing(removeRemote = false) {
+  if (fqLocationWatchId !== null && navigator.geolocation) {
+    navigator.geolocation.clearWatch(fqLocationWatchId);
+    fqLocationWatchId = null;
+  }
+  const shouldRemove = removeRemote && state.mode === "cloud" && state.fb && state.user && state.farm?.id;
+  if (shouldRemove) {
+    const { doc, deleteDoc } = state.fb;
+    deleteDoc(doc(state.fb.db, "farms/" + state.farm.id + "/locations/" + state.user.uid)).catch(() => {});
+  }
+  fqLocationSharing = false;
+}
+
 function renderHerdMapPage(root) {
   root.appendChild(el("div",{class:"fq-page-intro"},[
     el("small",{text:"FARMER QAZ / GPS"}),
     el("h2",{text:"Мал картасы"}),
-    el("p",{text:"Телефонның орналасқан жерін картадан көріңіз, мал тұрған нүктелерді белгілеңіз және жайылым аумағын сызыңыз."})
+    el("p",{text:"Өз орныңызды GPS арқылы анықтаңыз. Рұқсат берген малшылардың орны картада жаңарып тұрады."})
   ]));
 
   const stats=el("div",{class:"fq-map-stats"},[
     el("div",{class:"fq-map-stat"},[el("strong",{text:String(state.mapPoints.length)}),el("small",{text:"Белгілер"})]),
-    el("div",{class:"fq-map-stat"},[el("strong",{text:String(state.grazingAreas.length)}),el("small",{text:"Жайылым аумақтары"})])
+    el("div",{class:"fq-map-stat"},[el("strong",{text:String(state.grazingAreas.length)}),el("small",{text:"Жайылым аумақтары"})]),
+    el("div",{class:"fq-map-stat"},[el("strong",{text:"0"}),el("small",{text:"Орнын бөліскен малшылар"})])
   ]);
   root.appendChild(stats);
 
-  const status=el("p",{class:"fq-map-status",text:"Карта жүктеліп жатыр..."});
+  const status=el("p",{class:"fq-map-status",text:"GPS анықталуда..."});
   const mapEl=el("div",{id:"fqHerdMap",class:"fq-herd-map","aria-label":"Интерактивті карта"});
   const tools=el("div",{class:"fq-map-tools"});
-  let mode="view",vertices=[],leafletMap=null,markersLayer=null,areasLayer=null,phoneLayer=null;
+  let mode="view",vertices=[],leafletMap=null,markersLayer=null,areasLayer=null,phoneLayer=null,staffLayer=null;
+  let myPosition=null;
 
   const locateBtn=el("button",{type:"button",class:"btn btn-primary",text:"◎ Менің орналасқан жерім",onClick:()=>locatePhone()});
+  const shareBtn=el("button",{type:"button",class:"btn btn-secondary",text:fqLocationSharing?"Орналасуды бөлісуді тоқтату":"Орналасқан жерімді бөлісу",onClick:()=>{
+    if(fqLocationSharing) stopSharingFromUi();
+    else startSharingFromUi();
+  }});
   const addBtn=el("button",{type:"button",class:"btn btn-secondary",text:"⚑ Мал орнын белгілеу",onClick:()=>{
     mode="pin";vertices=[];
     status.textContent="Мал тұрған орынды белгілеу үшін картадағы жерді түртіңіз.";
@@ -759,9 +790,9 @@ function renderHerdMapPage(root) {
     persistLocalSnapshot();drawMapLayers();refreshMapStats();
     status.textContent="Жайылым аумағы картада сақталды.";showToast("Жайылым аумағы сақталды");
   }});
-  tools.append(addBtn,areaBtn,locateBtn,areaName,finishBtn);
+  tools.append(addBtn,areaBtn,locateBtn,shareBtn,areaName,finishBtn);
   root.append(tools,status,mapEl);
-  root.appendChild(el("p",{class:"fq-map-note",text:"Карта интернет арқылы OpenStreetMap қабаттарын жүктейді. Белгілер мен жайылым шекаралары құрылғыда офлайн сақталады. Көк нүкте — телефонның орны, малдың GPS-трекері емес."}));
+  root.appendChild(el("p",{class:"fq-map-note",text:"Орналасуды бөлісу тек өз еркіңізбен қосылады. Басқа малшы картада тек өзі бөлісуге рұқсат бергенде көрінеді. Бөлісуді кез келген уақытта тоқтатуға болады. Көк нүкте — осы телефонның орны; малдың GPS-трекері емес."}));
 
   const list=el("div",{class:"fq-map-lists"});
   root.appendChild(list);
@@ -769,11 +800,36 @@ function renderHerdMapPage(root) {
   function refreshMapStats(){
     stats.children[0].querySelector("strong").textContent=String(state.mapPoints.length);
     stats.children[1].querySelector("strong").textContent=String(state.grazingAreas.length);
-    renderSavedList();
   }
 
   function renderSavedList(){
     list.innerHTML="";
+    list.appendChild(el("h3",{text:"Қазір орнын бөлісіп тұрған малшылар"}));
+    if(state.mode!=="cloud") {
+      list.appendChild(el("p",{class:"muted",text:"Басқа малшылардың орнын көру үшін Firebase аккаунтына кіріңіз. Offline Sandbox-та тек өз GPS орныңыз жұмыс істейді."}));
+    } else if(!state.members.length) {
+      list.appendChild(el("p",{class:"muted",text:"Шаруашылық қызметкерлері табылмады."}));
+    } else {
+      const shared=window.fqSharedLocations||[];
+      const active=shared.filter(x=>x.uid!==state.user?.uid && Date.now()-Number(x.updatedAtMs||0)<180000);
+      stats.children[2].querySelector("strong").textContent=String(active.length);
+      if(!active.length) list.appendChild(el("p",{class:"muted",text:"Әзірге орнын бөлісіп тұрған басқа малшы жоқ."}));
+      active.forEach(loc=>{
+        const member=state.members.find(m=>m.uid===loc.uid)||{};
+        const name=member.name||loc.name||"Қызметкер";
+        const age=Math.max(0,Math.round((Date.now()-Number(loc.updatedAtMs||Date.now()))/60000));
+        list.appendChild(el("div",{class:"fq-map-row"},[
+          el("span",{class:"fq-map-pin",text:"●"}),
+          el("span",{class:"fq-map-row-copy"},[
+            el("strong",{text:name}),
+            el("small",{text:"Жаңартылды: "+(age===0?"жаңа ғана":age+" мин. бұрын")+" · дәлдігі ±"+Math.round(loc.accuracy||0)+" м"})
+          ]),
+          el("button",{type:"button",class:"fq-map-delete",text:"Картадан көру",onClick:()=>{
+            if(leafletMap) leafletMap.setView([loc.lat,loc.lng],16,{animate:true});
+          }})
+        ]));
+      });
+    }
     list.appendChild(el("h3",{text:"Сақталған белгілер"}));
     if(!state.mapPoints.length)list.appendChild(el("p",{class:"muted",text:"Әзірге белгі жоқ. Картадан мал тұрған орынды белгілеңіз."}));
     state.mapPoints.forEach(p=>list.appendChild(el("div",{class:"fq-map-row"},[
@@ -784,7 +840,7 @@ function renderHerdMapPage(root) {
       ]),
       el("button",{type:"button",class:"fq-map-delete",text:"Өшіру",onClick:()=>{
         state.mapPoints=state.mapPoints.filter(x=>x.id!==p.id);
-        persistLocalSnapshot();drawMapLayers();refreshMapStats();
+        persistLocalSnapshot();drawMapLayers();refreshMapStats();renderSavedList();
       }})
     ])));
     list.appendChild(el("h3",{text:"Жайылым аумақтары"}));
@@ -797,7 +853,7 @@ function renderHerdMapPage(root) {
       ]),
       el("button",{type:"button",class:"fq-map-delete",text:"Өшіру",onClick:()=>{
         state.grazingAreas=state.grazingAreas.filter(x=>x.id!==area.id);
-        persistLocalSnapshot();drawMapLayers();refreshMapStats();
+        persistLocalSnapshot();drawMapLayers();refreshMapStats();renderSavedList();
       }})
     ])));
   }
@@ -814,29 +870,29 @@ function renderHerdMapPage(root) {
       L.polyline(vertices.map(p=>[p.lat,p.lng]),{color:"#d28b22",dashArray:"6 6",weight:3}).addTo(areasLayer);
       vertices.forEach(p=>L.circleMarker([p.lat,p.lng],{radius:5,color:"#d28b22"}).addTo(areasLayer));
     }
+    if(myPosition) {
+      phoneLayer.clearLayers();
+      const blueIcon=L.divIcon({className:"fq-current-location-icon",html:'<span class="fq-current-location-dot"></span>',iconSize:[22,22],iconAnchor:[11,11]});
+      L.marker([myPosition.lat,myPosition.lng],{icon:blueIcon,zIndexOffset:1000})
+        .bindPopup("Сіздің телефоныңыздың орны").addTo(phoneLayer);
+      L.circle([myPosition.lat,myPosition.lng],{radius:myPosition.accuracy,color:"#2678e8",weight:1,fillColor:"#4b91f0",fillOpacity:.12}).addTo(phoneLayer);
+    }
+  }
+
+  function showPhonePosition(pos,center=true){
+    const lat=pos.coords.latitude,lng=pos.coords.longitude,accuracy=Math.max(5,pos.coords.accuracy||30);
+    myPosition={lat,lng,accuracy};
+    drawMapLayers();
+    if(center) leafletMap.setView([lat,lng],16,{animate:true});
+    status.textContent="Сіздің орныңыз анықталды. Дәлдігі шамамен "+Math.round(accuracy)+" м.";
   }
 
   function locatePhone(){
-    if(!navigator.geolocation){
-      status.textContent="Бұл құрылғы геолокацияны қолдамайды.";
-      showToast("GPS қолжетімсіз");return;
-    }
-    locateBtn.disabled=true;
-    locateBtn.textContent="Орналасқан жер анықталуда...";
-    status.textContent="Телефонның орналасқан жеріне рұқсат сұралды. Рұқсат беріңіз...";
+    if(!navigator.geolocation){status.textContent="Бұл құрылғы геолокацияны қолдамайды.";showToast("GPS қолжетімсіз");return;}
+    locateBtn.disabled=true;locateBtn.textContent="Орныңыз анықталуда...";
+    status.textContent="Телефон GPS рұқсатын күтіп тұр. Рұқсат беріңіз...";
     navigator.geolocation.getCurrentPosition(pos=>{
-      const lat=pos.coords.latitude,lng=pos.coords.longitude,accuracy=Math.max(5,pos.coords.accuracy||30);
-      if(phoneLayer)phoneLayer.clearLayers();
-      const blueIcon=L.divIcon({
-        className:"fq-current-location-icon",
-        html:'<span class="fq-current-location-dot"></span>',
-        iconSize:[22,22],iconAnchor:[11,11]
-      });
-      L.marker([lat,lng],{icon:blueIcon,zIndexOffset:1000})
-        .bindPopup("Сіздің телефоныңыздың орны").addTo(phoneLayer).openPopup();
-      L.circle([lat,lng],{radius:accuracy,color:"#2678e8",weight:1,fillColor:"#4b91f0",fillOpacity:.12}).addTo(phoneLayer);
-      leafletMap.setView([lat,lng],16,{animate:true});
-      status.textContent="Телефонның орны картадан көрсетілді. Дәлдігі шамамен "+Math.round(accuracy)+" м.";
+      showPhonePosition(pos,true);
       locateBtn.disabled=false;locateBtn.textContent="◎ Менің орналасқан жерім";
     },err=>{
       const msg=err.code===1
@@ -844,28 +900,97 @@ function renderHerdMapPage(root) {
         :err.code===2
           ?"GPS сигналы табылмады. Телефонның Location қызметін қосып, ашық жерде қайталап көріңіз."
           :"GPS сұрауының уақыты аяқталды. Қайта көріңіз.";
-      status.textContent=msg;
-      locateBtn.disabled=false;locateBtn.textContent="◎ Менің орналасқан жерім";
+      status.textContent=msg;locateBtn.disabled=false;locateBtn.textContent="◎ Менің орналасқан жерім";
       showToast("Телефон орнын анықтау мүмкін болмады");
-    },{enableHighAccuracy:true,timeout:20000,maximumAge:0});
+    },{enableHighAccuracy:true,timeout:25000,maximumAge:10000});
+  }
+
+  function startSharingFromUi(){
+    if(state.mode!=="cloud"||!state.fb||!state.user||!state.farm||state.farm.id==="none"){
+      showToast("Орналасуды басқа малшылармен бөлісу үшін Firebase арқылы кіріңіз.");return;
+    }
+    if(!navigator.geolocation){showToast("Бұл құрылғы GPS қызметін қолдамайды.");return;}
+    fqLocationSharing=true;shareBtn.textContent="Орналасуды бөлісуді тоқтату";
+    status.textContent="Орналасуды бөлісу қосылды. GPS рұқсатын беріңіз.";
+    const {doc,setDoc}=state.fb;
+    fqLocationWatchId=navigator.geolocation.watchPosition(async pos=>{
+      if(!fqLocationSharing)return;
+      showPhonePosition(pos,false);
+      const now=Date.now();
+      if(now-fqLastLocationPublishAt<15000 && fqLastLocationPublishAt!==0)return;
+      fqLastLocationPublishAt=now;
+      const payload={
+        uid:state.user.uid,
+        name:String(state.user.name||state.user.email||"Малшы").slice(0,80),
+        lat:pos.coords.latitude,
+        lng:pos.coords.longitude,
+        accuracy:Math.min(10000,Math.max(0,Number(pos.coords.accuracy)||0)),
+        sharing:true,
+        updatedAtMs:now
+      };
+      try {
+        await setDoc(doc(state.fb.db,"farms/"+state.farm.id+"/locations/"+state.user.uid),payload);
+        status.textContent="Орналасуыңыз шаруашылық мүшелеріне көрсетіліп тұр. Дәлдігі ±"+Math.round(payload.accuracy)+" м.";
+      } catch(err) {
+        status.textContent="Орналасуды жіберу мүмкін болмады. Интернет пен Firebase рұқсатын тексеріңіз.";
+      }
+    },err=>{
+      fqLocationSharing=false;fqLocationWatchId=null;shareBtn.textContent="Орналасқан жерімді бөлісу";
+      status.textContent=err.code===1?"GPS рұқсаты берілмеді. Бөлісу қосылмады.":"GPS сигналы табылмады. Орналасуды бөлісу тоқтатылды.";
+      showToast("GPS арқылы бөлісу іске қосылмады");
+    },{enableHighAccuracy:true,timeout:25000,maximumAge:10000});
+  }
+
+  async function stopSharingFromUi(){
+    stopFqLocationSharing(false);
+    shareBtn.textContent="Орналасқан жерімді бөлісу";
+    status.textContent="Орналасуды бөлісу тоқтатылды. Сервердегі соңғы нүкте өшірілуде...";
+    if(state.mode==="cloud"&&state.fb&&state.user&&state.farm?.id){
+      try {
+        const {doc,deleteDoc}=state.fb;
+        await deleteDoc(doc(state.fb.db,"farms/"+state.farm.id+"/locations/"+state.user.uid));
+        status.textContent="Орналасуды бөлісу тоқтатылды. Орныңыз басқа малшыларға көрсетілмейді.";
+      } catch(err) {
+        status.textContent="Бөлісу осы телефонда тоқтады. Соңғы нүктені өшіру үшін интернетке қосылыңыз.";
+      }
+    } else status.textContent="Орналасуды бөлісу тоқтатылды.";
+  }
+
+  function listenToSharedLocations(){
+    if(state.mode!=="cloud"||!state.fb||!state.farm||state.farm.id==="none")return;
+    if(fqLocationUnsubscribe)fqLocationUnsubscribe();
+    const {collection,onSnapshot}=state.fb;
+    fqLocationUnsubscribe=onSnapshot(collection(state.fb.db,"farms/"+state.farm.id+"/locations"),snap=>{
+      const shared=snap.docs.map(d=>({id:d.id,...d.data()}))
+        .filter(x=>x.sharing===true && x.uid!==state.user?.uid && Date.now()-Number(x.updatedAtMs||0)<180000);
+      window.fqSharedLocations=shared;
+      staffLayer.clearLayers();
+      shared.forEach(loc=>{
+        if(typeof loc.lat!=="number"||typeof loc.lng!=="number")return;
+        const member=state.members.find(m=>m.uid===loc.uid)||{};
+        const name=member.name||loc.name||"Малшы";
+        L.marker([loc.lat,loc.lng]).addTo(staffLayer)
+          .bindPopup(L.popup().setContent(document.createTextNode(name+" · ортақ GPS орны")));
+      });
+      renderSavedList();
+    },err=>{
+      status.textContent="Малшылардың GPS орны жүктелмеді. Firebase қауіпсіздік ережелері мен интернетті тексеріңіз.";
+    });
   }
 
   renderSavedList();
   if(!window.L){
     mapEl.textContent="Карта кітапханасы жүктелмеді. Интернетті тексеріп, бетті қайта ашыңыз.";
-    mapEl.classList.add("fq-map-unavailable");
-    status.textContent="Карта іске қосылмады.";
-    return;
+    mapEl.classList.add("fq-map-unavailable");status.textContent="Карта іске қосылмады.";return;
   }
 
   leafletMap=L.map(mapEl,{zoomControl:true,preferCanvas:true}).setView([48.0196,66.9237],5);
-  const tiles=L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{
-    maxZoom:19,attribution:"© OpenStreetMap contributors"
-  }).addTo(leafletMap);
+  const tiles=L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap contributors"}).addTo(leafletMap);
   tiles.on("tileerror",()=>{status.textContent="Карта қабаттары жүктелмей жатыр. Интернет байланысын тексеріңіз.";});
   markersLayer=L.layerGroup().addTo(leafletMap);
   areasLayer=L.layerGroup().addTo(leafletMap);
   phoneLayer=L.layerGroup().addTo(leafletMap);
+  staffLayer=L.layerGroup().addTo(leafletMap);
   drawMapLayers();
   leafletMap.on("click",e=>{
     if(mode==="pin"){
@@ -873,19 +998,18 @@ function renderHerdMapPage(root) {
       if(label===null){mode="view";return;}
       const group=prompt("Мал тобы / иесі:","№1 табын")||"";
       state.mapPoints.push({id:"pin_"+Date.now(),lat:e.latlng.lat,lng:e.latlng.lng,label:label.trim()||"Мал орны",group,source:"manual",createdAt:Date.now()});
-      mode="view";persistLocalSnapshot();drawMapLayers();refreshMapStats();
+      mode="view";persistLocalSnapshot();drawMapLayers();refreshMapStats();renderSavedList();
       status.textContent="Малдың орны картада сақталды.";showToast("Карта белгісі сақталды");
     }else if(mode==="area"){
-      vertices.push({lat:e.latlng.lat,lng:e.latlng.lng});
-      drawMapLayers();
+      vertices.push({lat:e.latlng.lat,lng:e.latlng.lng});drawMapLayers();
       status.textContent="Шекара нүктелері: "+vertices.length+". Сызуды аяқтап, «Аумақты сақтау» батырмасын басыңыз.";
     }
   });
   setTimeout(()=>leafletMap.invalidateSize(true),250);
-
-  // The GPS permission prompt appears as soon as the user opens this map page.
-  // If permission was denied, the map remains usable and the user can retry with the button.
+  listenToSharedLocations();
+  // Ask for GPS when opening the map; successful GPS fixes the map on the actual country/region.
   locatePhone();
+  if(fqLocationSharing)shareBtn.textContent="Орналасуды бөлісуді тоқтату";
 }
 
 // --- PAGE 1: DASHBOARD ---
