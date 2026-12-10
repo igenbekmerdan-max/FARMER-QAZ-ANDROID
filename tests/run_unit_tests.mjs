@@ -173,6 +173,16 @@ runTest("P2-14: Map centers on the real GPS fix instead of treating a default co
   assert.ok(appText.includes("locatePhone();"), "Map opening should request the phone's current location");
 });
 
+
+runTest("P2-15: Android uses native Capacitor Geolocation permission and GPS APIs", () => {
+  assert.ok(appText.includes('import("@capacitor/geolocation")'), "Android should use the native Geolocation plugin");
+  assert.ok(appText.includes("Geolocation.requestPermissions()"), "Android runtime location permission must be requested");
+  assert.ok(appText.includes("Geolocation.getCurrentPosition("), "Android should obtain a native GPS fix");
+  assert.ok(appText.includes("Geolocation.watchPosition("), "Android should continuously watch location when sharing");
+  assert.ok(appText.includes("Geolocation.clearWatch({id:handle.id})"), "Native GPS watch must be stoppable");
+  assert.ok(appText.includes("Android GPS рұқсатын сұрап жатыр"), "UI should explain the Android permission prompt");
+});
+
 // Print report
 const passed = results.filter((r) => r.status === "PASS").length;
 const failed = results.filter((r) => r.status === "FAIL").length;
