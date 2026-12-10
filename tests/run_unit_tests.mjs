@@ -25,7 +25,7 @@ function runTest(name, fn) {
 
 // 1. P0 #1: Worker task completion field contract (firestore.rules <-> app.js)
 runTest("P0-1: Worker task completion fields match firestore.rules exactly", () => {
-  const rulesMatch = rulesText.match(/hasOnly\(\[([^\]]+)\]\)/);
+  const rulesMatch = rulesText.match(/match \/tasks\/\{taskId\} \{[\s\S]*?hasOnly\(\[([^\]]+)\]\)/);
   assert.ok(rulesMatch, "firestore.rules must define hasOnly([...]) for worker task update");
   const allowedFields = rulesMatch[1].replace(/['"\s]/g, "").split(",");
   for (const required of ["status", "photoProofUrl", "completedAtMs", "updatedAtMs", "_syncStatus"]) {
