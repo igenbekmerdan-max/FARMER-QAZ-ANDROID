@@ -1,0 +1,304 @@
+// FARMER QAZ — Supabase data layer
+// Uses only the public publishable key. Row access is enforced by PostgreSQL RLS.
+import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/+esm";
+
+const SUPABASE_URL = "https://pxmerhzdtrtrhdlrqddt.supabase.co";
+const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_nGoiK-xPycPAAZV23U2HOg_yIUb7tN-";
+
+export const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+  auth: {
+    autoRefreshToken: true,
+    persistSession: true,
+    detectSessionInUrl: true
+  }
+});
+
+async function requireUser() {
+  const { data, error } = await supabase.auth.getUser();
+  if (error) throw error;
+  if (!data.user) throw new Error("Алдымен аккаунтқа кіріңіз.");
+  return data.user;
+}
+
+export async function signUp({ email, password, fullName }) {
+  return supabase.auth.signUp({
+    email: email.trim(),
+    password,
+    options: { data: { full_name: fullName.trim() } }
+  });
+}
+
+export async function signIn({ email, password }) {
+  return supabase.auth.signInWithPassword({
+    email: email.trim(),
+    password
+  });
+}
+
+export async function signOut() {
+  return supabase.auth.signOut();
+}
+
+export function onAuthStateChange(callback) {
+  return supabase.auth.onAuthStateChange(callback);
+}
+
+export async function createFarm(name) {
+  const { data, error } = await supabase.rpc("create_farm", { _name: name.trim() });
+  if (error) throw error;
+  return data;
+}
+
+export async function listMyFarms() {
+  const user = await requireUser();
+  const { data, error } = await supabase
+    .from("farm_members")
+    .select("farm_id, role, status, farms(id, name, created_at)")
+    .eq("user_id", user.id)
+    .eq("status", "active");
+  if (error) throw error;
+  return (data || []).map((row) => ({
+    id: row.farm_id,
+    role: row.role,
+    status: row.status,
+    name: row.farms?.name || "Шаруашылық"
+  }));
+}
+
+export async function listFarmMembers(farmId) {
+  const { data, error } = await supabase
+    .from("farm_members")
+    .select("user_id, role, status, created_at")
+    .eq("farm_id", farmId)
+    .order("created_at", { ascending: true });
+  if (error) throw error;
+  return data || [];
+}
+
+export async function createOwner({ farmId, fullName, phone = null, village = null, notes = null }) {
+  const user = await requireUser();
+  const { data, error } = await supabase
+    .from("owners")
+    .insert({
+      farm_id: farmId,
+      user_id: user.id,
+      full_name: fullName.trim(),
+      phone,
+      village,
+      notes
+    })
+    .select()
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+export async function listOwners(farmId) {
+  const { data, error } = await supabase
+    .from("owners")
+    .select("*")
+    .eq("farm_id", farmId)
+    .order("created_at", { ascending: false });
+  if (error) throw error;
+  return data || [];
+}
+
+export async function createAnimal({
+  farmId, ownerId, tagNumber = null, species, sex = "unknown",
+  breed = null, color = null, birthDate = null, weightKg = null, notes = null
+}) {
+  const user = await requireUser();
+  const { data, error } = await supabase
+    .from("animals")
+    .insert({
+      farm_id: farmId,
+      user_id: user.id,
+      owner_id: ownerId,
+      tag_number: tagNumber,
+      species,
+      sex,
+      breed,
+      color,
+      birth_date: birthDate,
+      weight_kg: weightKg,
+      notes
+    })
+    .select()
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+export async function listAnimals(farmId, { limit = 100, offset = 0 } = {}) {
+  const { data, error } = await supabase
+    .from("animals")
+    .select("*, owners(id, full_name, phone, village)")
+    .eq("farm_id", farmId)
+    .order("created_at", { ascending: false })
+    .range(offset, offset + limit - 1);
+  if (error) throw error;
+  return data || [];
+}
+
+export async function updateAnimal(animalId, updates) {
+  const allowed = {
+    tagNumber: "tag_number",
+    species: "species",
+    sex: "sex",
+    breed: "breed",
+    color: "color",
+    birthDate: "birth_date",
+    weightKg: "weight_kg",
+    status: "status",
+    notes: "notes"
+  };
+  const payload = { updated_at: new Date().toISOString() };
+  for (const [key, column] of Object.entries(allowed)) {
+    if (Object.prototype.hasOwnProperty.call(updates, key)) payload[column] = updates[key];
+  }
+  const { data, error } = await supabase
+    .from("animals")
+    .update(payload)
+    .eq("id", animalId)
+    .select()
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+export async function addAnimalLocation({ farmId, animalId, latitude, longitude, accuracyM = null, source = "phone" }) {
+  const user = await requireUser();
+  const { data, error } = await supabase
+    .from("animal_locations")
+    .insert({
+      farm_id: farmId,
+      user_id: user.id,
+      animal_id: animalId,
+      latitude,
+      longitude,
+      accuracy_m: accuracyM,
+      source
+    })
+    .select()
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+export async function listAnimalLocations(farmId, animalId, limit = 500) {
+  const { data, error } = await supabase
+    .from("animal_locations")
+    .select("*")
+    .eq("farm_id", farmId)
+    .eq("animal_id", animalId)
+    .order("recorded_at", { ascending: false })
+    .limit(limit);
+  if (error) throw error;
+  return data || [];
+}
+
+export async function uploadAnimalMedia({ farmId, animalId, file, caption = null }) {
+  const user = await requireUser();
+  if (!(file instanceof File)) throw new Error("Файл таңдалмаған.");
+  const extension = (file.name.split(".").pop() || "bin").toLowerCase();
+  const path = `${user.id}/${farmId}/${animalId}/${crypto.randomUUID()}.${extension}`;
+  const { error: uploadError } = await supabase.storage
+    .from("animal-media")
+    .upload(path, file, { upsert: false, contentType: file.type || undefined });
+  if (uploadError) throw uploadError;
+
+  const mediaType = file.type.startsWith("video/") ? "video" : "photo";
+  const { data, error } = await supabase
+    .from("animal_media")
+    .insert({
+      farm_id: farmId,
+      user_id: user.id,
+      animal_id: animalId,
+      storage_path: path,
+      media_type: mediaType,
+      caption
+    })
+    .select()
+    .single();
+  if (error) {
+    await supabase.storage.from("animal-media").remove([path]);
+    throw error;
+  }
+  return data;
+}
+
+export async function getAnimalMediaUrl(path, expiresInSeconds = 3600) {
+  const { data, error } = await supabase.storage
+    .from("animal-media")
+    .createSignedUrl(path, expiresInSeconds);
+  if (error) throw error;
+  return data.signedUrl;
+}
+
+export async function listAnimalHealthRecords(farmId, animalId) {
+  const [vaccinations, treatments] = await Promise.all([
+    supabase.from("vaccinations").select("*").eq("farm_id", farmId).eq("animal_id", animalId).order("administered_on", { ascending: false }),
+    supabase.from("treatments").select("*").eq("farm_id", farmId).eq("animal_id", animalId).order("treated_on", { ascending: false })
+  ]);
+  if (vaccinations.error) throw vaccinations.error;
+  if (treatments.error) throw treatments.error;
+  return {
+    vaccinations: vaccinations.data || [],
+    treatments: treatments.data || []
+  };
+}
+
+export async function listTasks(farmId) {
+  const { data, error } = await supabase
+    .from("tasks")
+    .select("*")
+    .eq("farm_id", farmId)
+    .order("created_at", { ascending: false });
+  if (error) throw error;
+  return data || [];
+}
+
+export async function createTask({ farmId, title, description = null, assignedTo = null, dueDate = null }) {
+  const user = await requireUser();
+  const { data, error } = await supabase
+    .from("tasks")
+    .insert({
+      farm_id: farmId,
+      title: title.trim(),
+      description,
+      assigned_to: assignedTo,
+      created_by: user.id,
+      due_date: dueDate
+    })
+    .select()
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+export async function completeTask(taskId, farmId, proofFile = null) {
+  const user = await requireUser();
+  let proofPath = null;
+  if (proofFile) {
+    const ext = (proofFile.name.split(".").pop() || "jpg").toLowerCase();
+    proofPath = `${user.id}/${farmId}/tasks/${taskId}/proof-${Date.now()}.${ext}`;
+    const { error: uploadError } = await supabase.storage
+      .from("animal-media")
+      .upload(proofPath, proofFile, { upsert: false, contentType: proofFile.type || undefined });
+    if (uploadError) throw uploadError;
+  }
+  const { data, error } = await supabase
+    .from("tasks")
+    .update({
+      status: "done",
+      proof_path: proofPath,
+      completed_at: new Date().toISOString(),
+      updated_at: new Date().toISOString()
+    })
+    .eq("id", taskId)
+    .eq("farm_id", farmId)
+    .select()
+    .single();
+  if (error) throw error;
+  return data;
+}
