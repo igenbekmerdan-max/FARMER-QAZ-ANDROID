@@ -25,7 +25,7 @@ function runTest(name, fn) {
 
 // 1. P0 #1: Worker task completion field contract (firestore.rules <-> app.js)
 runTest("P0-1: Worker task completion fields match firestore.rules exactly", () => {
-  const rulesMatch = rulesText.match(/hasOnly\(\[([^\]]+)\]\)/);
+  const rulesMatch = rulesText.match(/match \/tasks\/\{taskId\} \{[\s\S]*?hasOnly\(\[([^\]]+)\]\)/);
   assert.ok(rulesMatch, "firestore.rules must define hasOnly([...]) for worker task update");
   const allowedFields = rulesMatch[1].replace(/['"\s]/g, "").split(",");
   for (const required of ["status", "photoProofUrl", "completedAtMs", "updatedAtMs", "_syncStatus"]) {
@@ -153,6 +153,34 @@ runTest("P1-12: Login handler shows loading state and translates auth errors; se
   assert.ok(appText.includes("auth/email-already-in-use"), "Email already in use must have a user-facing message");
   assert.ok(appText.includes("auth/invalid-credential"), "Invalid credential must have a user-facing message");
   assert.ok(appText.includes("catch (err) {\n          resetSessionState();\n          showAuthScreen();\n          showToast(authErrorMessage(err, true));"), "Auth state session load errors must be handled");
+});
+
+
+runTest("P2-13: Live location sharing is consent-based and scoped to the active member's own UID", () => {
+  const locationBlock = rulesText.match(/match \/locations\/\{uid\} \{([\s\S]*?)\n      \}/);
+  assert.ok(locationBlock, "firestore.rules must define farm locations");
+  assert.ok(locationBlock[1].includes("request.auth.uid == uid"), "A member may only publish/delete their own location");
+  assert.ok(locationBlock[1].includes("request.resource.data.sharing == true"), "Location writes must explicitly enable sharing");
+  assert.ok(locationBlock[1].includes("allow read: if isActiveMember(farmId)"), "Only active farm members may read shared locations");
+  assert.ok(appText.includes("function startSharingFromUi()"), "Map must expose an explicit opt-in sharing action");
+  assert.ok(appText.includes("function stopSharingFromUi()"), "Map must allow users to stop sharing");
+  assert.ok(appText.includes('onSnapshot(collection(state.fb.db,"farms/"+state.farm.id+"/locations")'), "Map must subscribe to live shared locations");
+  assert.ok(appText.includes("startFqPositionWatch(async pos=>"), "Sharing must follow the current GPS position through the native/browser adapter");
+});
+
+runTest("P2-14: Map centers on the real GPS fix instead of treating a default country view as the user's location", () => {
+  assert.ok(appText.includes("leafletMap.setView([lat,lng],16,{animate:true})"), "Successful GPS fix must center the map on the actual device position");
+  assert.ok(appText.includes("locatePhone();"), "Map opening should request the phone's current location");
+});
+
+
+runTest("P2-15: Android uses native Capacitor Geolocation permission and GPS APIs", () => {
+  assert.ok(appText.includes('import("@capacitor/geolocation")'), "Android should use the native Geolocation plugin");
+  assert.ok(appText.includes("Geolocation.requestPermissions()"), "Android runtime location permission must be requested");
+  assert.ok(appText.includes("Geolocation.getCurrentPosition("), "Android should obtain a native GPS fix");
+  assert.ok(appText.includes("Geolocation.watchPosition("), "Android should continuously watch location when sharing");
+  assert.ok(appText.includes("Geolocation.clearWatch({id:handle.id})"), "Native GPS watch must be stoppable");
+  assert.ok(appText.includes("Android GPS рұқсатын сұрап жатыр"), "UI should explain the Android permission prompt");
 });
 
 // Print report

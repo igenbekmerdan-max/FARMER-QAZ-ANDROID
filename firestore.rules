@@ -48,6 +48,27 @@ service cloud.firestore {
         allow create, update, delete: if false;
       }
 
+
+      // Consent-based live location sharing. Each member may publish/delete ONLY their own location.
+      match /locations/{uid} {
+        allow read: if isActiveMember(farmId);
+        allow create, update: if isActiveMember(farmId)
+          && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['uid', 'name', 'lat', 'lng', 'accuracy', 'sharing', 'updatedAtMs'])
+          && request.resource.data.uid == uid
+          && request.resource.data.name is string
+          && request.resource.data.name.size() <= 80
+          && request.resource.data.lat is number
+          && request.resource.data.lat >= -90 && request.resource.data.lat <= 90
+          && request.resource.data.lng is number
+          && request.resource.data.lng >= -180 && request.resource.data.lng <= 180
+          && request.resource.data.accuracy is number
+          && request.resource.data.accuracy >= 0 && request.resource.data.accuracy <= 10000
+          && request.resource.data.sharing == true
+          && request.resource.data.updatedAtMs is int;
+        allow delete: if isActiveMember(farmId) && request.auth.uid == uid;
+      }
+
       // AI Usage / Quotas (Server-only via Cloud Functions)
       match /aiUsage/{dayId} {
         allow read: if isOwner(farmId);

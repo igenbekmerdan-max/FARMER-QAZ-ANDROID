@@ -7,6 +7,7 @@
   <title>FARMER QAZ — Smart Farm Platform v2.1.2</title>
   <link rel="manifest" href="./manifest.json">
   <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 </head>
 <body>
 
@@ -140,6 +141,7 @@
       <!-- DYNAMIC PAGE CONTAINER -->
       <div id="pageRoot"></div>
     </main>
+    <nav id="mobileTabBar" class="mobile-tabbar" aria-label="Негізгі бөлімдер"></nav>
   </div>
 
   <!-- MODAL: FIREBASE CONFIG -->
@@ -189,15 +191,19 @@
     // Firebase Web configuration for FARMER QAZ.
     // Public client configuration; protect data with Firebase Security Rules.
     window.__firebase_config = {
-      apiKey: "AIzaSyAt6L086NDd2nFA0DNaulNVD7btofbw28g",
-      authDomain: "farmer-qaz.firebaseapp.com",
-      projectId: "farmer-qaz",
-      storageBucket: "farmer-qaz.firebasestorage.app",
-      messagingSenderId: "827224127592",
-      appId: "1:827224127592:web:79e0da842bdca4425de3dd",
-      measurementId: "G-WLBC2485D5"
-    };
+  apiKey: "AIzaSyCQfY_LKSWuKy2nsKBINtduYztSSQaPYcc",
+  authDomain: "farmer-qaz-ba173.firebaseapp.com",
+  projectId: "farmer-qaz-ba173",
+  storageBucket: "farmer-qaz-ba173.firebasestorage.app",
+  messagingSenderId: "379864086922",
+  appId: "1:379864086922:web:0b1badd089d5888b71b073",
+  measurementId: "G-QMRPCNYQZJ"
+};
   </script>
+<script type="importmap">
+  {"imports":{"@capacitor/core":"https://esm.sh/@capacitor/core@7.4.3","@capacitor/geolocation":"https://esm.sh/@capacitor/geolocation@7.1.5?external=@capacitor/core"}}
+  </script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script type="module" src="./app.js"></script>
 </body>
 </html>

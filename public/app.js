@@ -33,7 +33,7 @@ const I18N = {
     navMain: "БАСҚАРУ",
     syncBtn: "Синхрондау",
     logoutBtn: "Шығу",
-    sandboxActiveMsg: "Жергілікті офлайн сынақ режимі: деректер тек осы браузердің IndexedDB қорында сақталады.",
+    sandboxActiveMsg: "Әзірлеу режимі: деректер осы құрылғыда жергілікті сақталады. Авторизация мен бұлттық синхрондау кейін қосылады.",
     pendingApprovalMsg: "Өтініміңіз фермер-иесінің мақұлдауын күтуде. Мақұлданғанға дейін деректер жабық.",
     cfgModalTitle: "Firebase өндірістік конфигурациясы",
     cfgModalHelp: "Firebase Web Config JSON-ды енгізіңіз. Gemini API кілті браузерге жазылмайды — ол тек Cloud Functions Secret Manager-де сақталады.",
@@ -41,6 +41,11 @@ const I18N = {
     saveBtn: "Сақтау",
     conflictTitle: "Синхрондау қақтығыстарын шешу",
     nav_dashboard: "Басты бет",
+    nav_livestockHub: "Малым",
+    nav_vetHub: "Ветеринар",
+    nav_reportsHub: "Есеп",
+    nav_learning: "Агро әлем",
+    nav_map: "Мал картасы",
     nav_livestock: "Мал базасы (8 түр)",
     nav_ai: "AI мал тіркеу",
     nav_scanner: "Сырға сканері",
@@ -92,7 +97,7 @@ const I18N = {
     navMain: "УПРАВЛЕНИЕ",
     syncBtn: "Синхронизация",
     logoutBtn: "Выйти",
-    sandboxActiveMsg: "Локальный офлайн-режим: данные хранятся только в IndexedDB этого браузера.",
+    sandboxActiveMsg: "Режим разработки: данные сохраняются локально на этом устройстве. Авторизация и облачная синхронизация будут подключены позже.",
     pendingApprovalMsg: "Ваша заявка ожидает одобрения владельца хозяйства. Доступ ограничен.",
     cfgModalTitle: "Конфигурация Firebase",
     cfgModalHelp: "Вставьте Firebase Web Config JSON. Ключ Gemini API НЕ хранится в браузере — он задаётся в Secret Manager Cloud Functions.",
@@ -100,6 +105,11 @@ const I18N = {
     saveBtn: "Сохранить",
     conflictTitle: "Разрешение конфликтов синхронизации",
     nav_dashboard: "Главная",
+    nav_livestockHub: "Мой скот",
+    nav_vetHub: "Ветеринар",
+    nav_reportsHub: "Отчёты",
+    nav_learning: "Агро мир",
+    nav_map: "Карта стада",
     nav_livestock: "База животных (8 видов)",
     nav_ai: "AI-регистрация",
     nav_scanner: "Сканер бирок",
@@ -147,6 +157,9 @@ let state = {
   animals: [],
   animalsCursor: null,
   vetLogs: [],
+  agroPosts: [],
+  mapPoints: [],
+  grazingAreas: [],
   tasks: [],
   members: [],
   outboxCount: 0,
@@ -156,7 +169,75 @@ let state = {
 
 let outboxRetryTimer = null;
 
+// Consent-based live location sharing (foreground while the app is open).
+let fqLocationWatchId = null;
+let fqLocationUnsubscribe = null;
+let fqLocationSharing = false;
+let fqLastLocationPublishAt = 0;
+
+async function getFqCurrentPosition(options={}) {
+  const isNative=Boolean(window.Capacitor?.isNativePlatform?.());
+  if(isNative){
+    const {Geolocation}=await import("@capacitor/geolocation");
+    let permission=await Geolocation.checkPermissions();
+    if(permission.location!=="granted" && permission.coarseLocation!=="granted"){
+      permission=await Geolocation.requestPermissions();
+    }
+    if(permission.location!=="granted" && permission.coarseLocation!=="granted"){
+      throw Object.assign(new Error("LOCATION_PERMISSION_DENIED"),{code:1});
+    }
+    const result=await Geolocation.getCurrentPosition({
+      enableHighAccuracy:true,timeout:30000,maximumAge:5000,...options
+    });
+    return {coords:result.coords,timestamp:result.timestamp||Date.now()};
+  }
+  return await new Promise((resolve,reject)=>{
+    if(!navigator.geolocation){reject(Object.assign(new Error("GEOLOCATION_UNAVAILABLE"),{code:2}));return;}
+    navigator.geolocation.getCurrentPosition(resolve,reject,{
+      enableHighAccuracy:true,timeout:30000,maximumAge:5000,...options
+    });
+  });
+}
+
+async function startFqPositionWatch(onPosition,onError) {
+  const isNative=Boolean(window.Capacitor?.isNativePlatform?.());
+  if(isNative){
+    const {Geolocation}=await import("@capacitor/geolocation");
+    let permission=await Geolocation.checkPermissions();
+    if(permission.location!=="granted" && permission.coarseLocation!=="granted"){
+      permission=await Geolocation.requestPermissions();
+    }
+    if(permission.location!=="granted" && permission.coarseLocation!=="granted"){
+      throw Object.assign(new Error("LOCATION_PERMISSION_DENIED"),{code:1});
+    }
+    const id=await Geolocation.watchPosition({enableHighAccuracy:true,timeout:30000,maximumAge:5000},(position,error)=>{
+      if(error){onError(error);return;}
+      if(position)onPosition({coords:position.coords,timestamp:position.timestamp||Date.now()});
+    });
+    return {native:true,id};
+  }
+  if(!navigator.geolocation)throw Object.assign(new Error("GEOLOCATION_UNAVAILABLE"),{code:2});
+  const id=navigator.geolocation.watchPosition(onPosition,onError,{
+    enableHighAccuracy:true,timeout:30000,maximumAge:5000
+  });
+  return {native:false,id};
+}
+
+async function clearFqPositionWatch(handle) {
+  if(!handle)return;
+  if(handle.native){
+    const {Geolocation}=await import("@capacitor/geolocation");
+    await Geolocation.clearWatch({id:handle.id});
+  }else if(navigator.geolocation){
+    navigator.geolocation.clearWatch(handle.id);
+  }
+}
+
+
+
 function resetSessionState() {
+  stopFqLocationSharing(true);
+  if (fqLocationUnsubscribe) { fqLocationUnsubscribe(); fqLocationUnsubscribe = null; }
   state.user = null;
   state.farm = null;
   state.roles = [];
@@ -164,6 +245,9 @@ function resetSessionState() {
   state.animals = [];
   state.animalsCursor = null;
   state.vetLogs = [];
+  state.agroPosts = [];
+  state.mapPoints = [];
+  state.grazingAreas = [];
   state.tasks = [];
   state.members = [];
   state.outboxCount = 0;
@@ -348,6 +432,9 @@ async function persistLocalSnapshot() {
     farmId: state.farm.id,
     animals: state.animals,
     vetLogs: state.vetLogs,
+    agroPosts: state.agroPosts,
+    mapPoints: state.mapPoints,
+    grazingAreas: state.grazingAreas,
     tasks: state.tasks,
     members: state.members,
     updatedAt: Date.now()
@@ -359,6 +446,9 @@ async function restoreLocalSnapshot(uid, farmId) {
   if (snap) {
     state.animals = snap.animals || [];
     state.vetLogs = snap.vetLogs || [];
+    state.agroPosts = snap.agroPosts || [];
+    state.mapPoints = snap.mapPoints || [];
+    state.grazingAreas = snap.grazingAreas || [];
     state.tasks = snap.tasks || [];
     state.members = snap.members || [];
   }
@@ -490,14 +580,19 @@ function startOutboxRetryScheduler() {
 
 // --- FIREBASE LOADER ---
 function getStoredFirebaseConfig() {
+  const builtIn = window.__firebase_config;
+  let stored = null;
   try {
     const raw = localStorage.getItem("fq_firebase_config");
-    if (raw) return JSON.parse(raw);
-  } catch { /* ignore */ }
-  if (typeof window.__firebase_config === "object" && window.__firebase_config?.apiKey) {
-    return window.__firebase_config;
+    if (raw) stored = JSON.parse(raw);
+  } catch { /* ignore malformed local config */ }
+
+  // Prefer the configured FARMER QAZ project. A stale local config from the
+  // previous Firebase project must not silently reconnect users to old data.
+  if (builtIn?.apiKey && builtIn?.projectId === "farmer-qaz-ba173") {
+    return stored?.projectId === builtIn.projectId ? stored : builtIn;
   }
-  return null;
+  return stored?.apiKey ? stored : (builtIn?.apiKey ? builtIn : null);
 }
 
 async function initFirebaseIfConfigured() {
@@ -646,29 +741,39 @@ function renderNav() {
   const nav = document.getElementById("navList");
   nav.innerHTML = "";
   const items = [
-    { id: "dashboard", icon: "▦", roles: ["owner", "shepherd", "vet", "worker"] },
-    { id: "livestock", icon: "🐄", roles: ["owner", "shepherd", "vet"] },
-    { id: "ai", icon: "✧", roles: ["owner", "shepherd", "vet"] },
-    { id: "scanner", icon: "⛨", roles: ["owner", "shepherd", "vet"] },
-    { id: "vet", icon: "🩺", roles: ["owner", "vet", "shepherd"] },
-    { id: "tasks", icon: "☑", roles: ["owner", "shepherd", "worker"] },
-    { id: "staff", icon: "♙", roles: ["owner"] },
-    { id: "reports", icon: "▥", roles: ["owner"] }
+    { id: "dashboard", icon: "⌂", key: "nav_dashboard", roles: ["owner", "shepherd", "vet", "worker"] },
+    { id: "livestockHub", icon: "🐄", key: "nav_livestockHub", roles: ["owner", "shepherd", "vet", "worker"] },
+    { id: "map", icon: "🗺️", key: "nav_map", roles: ["owner", "shepherd", "vet", "worker"] },
+    { id: "vetHub", icon: "✚", key: "nav_vetHub", roles: ["owner", "vet", "shepherd"] },
+    { id: "reportsHub", icon: "▤", key: "nav_reportsHub", roles: ["owner", "shepherd", "vet", "worker"] },
+    { id: "learning", icon: "▣", key: "nav_learning", roles: ["owner", "shepherd", "vet", "worker"] }
   ];
+  const mobileNav = document.getElementById("mobileTabBar");
+  if (mobileNav) mobileNav.innerHTML = "";
   for (const item of items) {
     if (!hasRole(...item.roles)) continue;
-    const btn = el("button", {
-      class: state.page === item.id ? "active" : "",
+    const active = state.page === item.id ||
+      (item.id === "livestockHub" && ["livestock", "ai", "scanner", "tasks", "staff"].includes(state.page)) ||
+      (item.id === "reportsHub" && state.page === "reports") || (item.id === "vetHub" && state.page === "vet");
+    const makeButton = (extraClass = "") => el("button", {
+      class: (active ? "active " : "") + (item.id === "map" ? "fq-map-tab " : "") + extraClass,
+      type: "button",
+      "aria-label": t(item.key),
       onClick: () => {
         goToPage(item.id);
         document.getElementById("sidebar").classList.remove("open");
       }
-    }, [el("span", { text: item.icon }), el("span", { text: t(`nav_${item.id}`) })]);
-    nav.appendChild(btn);
+    }, [el("span", { class: "nav-icon", text: item.icon }), el("span", { class: "nav-label", text: t(item.key) })]);
+    nav.appendChild(makeButton());
+    if (mobileNav) mobileNav.appendChild(makeButton("mobile-tab"));
   }
 }
 
 function goToPage(pageId) {
+  if (pageId !== "map" && fqLocationUnsubscribe) {
+    fqLocationUnsubscribe();
+    fqLocationUnsubscribe = null;
+  }
   state.page = pageId;
   document.getElementById("pageCrumb").textContent = t(`nav_${pageId}`);
   renderNav();
@@ -679,51 +784,370 @@ function goToPage(pageId) {
     return;
   }
   if (pageId === "dashboard") renderDashboard(root);
+  else if (pageId === "livestockHub") renderLivestockHub(root);
   else if (pageId === "livestock") renderLivestock(root);
   else if (pageId === "ai") renderAiPage(root);
   else if (pageId === "scanner") renderScannerPage(root);
+  else if (pageId === "vetHub") renderVetHub(root);
   else if (pageId === "vet") renderVetPage(root);
   else if (pageId === "tasks") renderTasksPage(root);
   else if (pageId === "staff") renderStaffPage(root);
+  else if (pageId === "reportsHub") renderReportsHub(root);
   else if (pageId === "reports") renderReportsPage(root);
+  else if (pageId === "learning") renderLearningPage(root);
+  else if (pageId === "map") renderHerdMapPage(root);
+}
+
+
+// --- HERD MAP: interactive map + phone location + offline pasture pins ---
+function stopFqLocationSharing(removeRemote = false) {
+  if (fqLocationWatchId !== null) {
+    const watchHandle=fqLocationWatchId;
+    fqLocationWatchId=null;
+    clearFqPositionWatch(watchHandle).catch(()=>{});
+  }
+  const shouldRemove = removeRemote && state.mode === "cloud" && state.fb && state.user && state.farm?.id;
+  if (shouldRemove) {
+    const { doc, deleteDoc } = state.fb;
+    deleteDoc(doc(state.fb.db, "farms/" + state.farm.id + "/locations/" + state.user.uid)).catch(() => {});
+  }
+  fqLocationSharing = false;
+}
+
+function renderHerdMapPage(root) {
+  root.appendChild(el("div",{class:"fq-page-intro"},[
+    el("small",{text:"FARMER QAZ / GPS"}),
+    el("h2",{text:"Мал картасы"}),
+    el("p",{text:"Өз орныңызды GPS арқылы анықтаңыз. Рұқсат берген малшылардың орны картада жаңарып тұрады."})
+  ]));
+
+  const stats=el("div",{class:"fq-map-stats"},[
+    el("div",{class:"fq-map-stat"},[el("strong",{text:String(state.mapPoints.length)}),el("small",{text:"Белгілер"})]),
+    el("div",{class:"fq-map-stat"},[el("strong",{text:String(state.grazingAreas.length)}),el("small",{text:"Жайылым аумақтары"})]),
+    el("div",{class:"fq-map-stat"},[el("strong",{text:"0"}),el("small",{text:"Орнын бөліскен малшылар"})])
+  ]);
+  root.appendChild(stats);
+
+  const status=el("p",{class:"fq-map-status",text:"GPS анықталуда..."});
+  const mapEl=el("div",{id:"fqHerdMap",class:"fq-herd-map","aria-label":"Интерактивті карта"});
+  const tools=el("div",{class:"fq-map-tools"});
+  let mode="view",vertices=[],leafletMap=null,markersLayer=null,areasLayer=null,phoneLayer=null,staffLayer=null;
+  let myPosition=null;
+
+  const locateBtn=el("button",{type:"button",class:"btn btn-primary",text:"◎ Менің орналасқан жерім",onClick:()=>locatePhone()});
+  const shareBtn=el("button",{type:"button",class:"btn btn-secondary",text:fqLocationSharing?"Орналасуды бөлісуді тоқтату":"Орналасқан жерімді бөлісу",onClick:()=>{
+    if(fqLocationSharing) stopSharingFromUi();
+    else startSharingFromUi();
+  }});
+  const addBtn=el("button",{type:"button",class:"btn btn-secondary",text:"⚑ Мал орнын белгілеу",onClick:()=>{
+    mode="pin";vertices=[];
+    status.textContent="Мал тұрған орынды белгілеу үшін картадағы жерді түртіңіз.";
+  }});
+  const areaBtn=el("button",{type:"button",class:"btn btn-secondary",text:"⬡ Жайылым шекарасын сызу",onClick:()=>{
+    mode="area";vertices=[];
+    status.textContent="Жайылым шекарасын картадан нүкте-нүктемен белгілеңіз. Кемінде 3 нүкте қажет.";
+  }});
+  const areaName=el("input",{type:"text",placeholder:"Жайылым атауы (мысалы: Жазғы жайлау)","aria-label":"Жайылым атауы"});
+  const finishBtn=el("button",{type:"button",class:"btn btn-primary",text:"Аумақты сақтау",onClick:()=>{
+    if(mode!=="area"||vertices.length<3){showToast("Аумақты сақтау үшін кемінде 3 нүкте белгілеңіз");return;}
+    const name=(areaName.value||"Жайылым "+(state.grazingAreas.length+1)).trim();
+    state.grazingAreas.push({id:"area_"+Date.now(),name,points:vertices.map(p=>({lat:p.lat,lng:p.lng})),createdAt:Date.now()});
+    vertices=[];mode="view";areaName.value="";
+    persistLocalSnapshot();drawMapLayers();refreshMapStats();
+    status.textContent="Жайылым аумағы картада сақталды.";showToast("Жайылым аумағы сақталды");
+  }});
+  tools.append(addBtn,areaBtn,locateBtn,shareBtn,areaName,finishBtn);
+  root.append(tools,status,mapEl);
+  root.appendChild(el("p",{class:"fq-map-note",text:"Орналасуды бөлісу тек өз еркіңізбен қосылады. Басқа малшы картада тек өзі бөлісуге рұқсат бергенде көрінеді. Бөлісуді кез келген уақытта тоқтатуға болады. Көк нүкте — осы телефонның орны; малдың GPS-трекері емес."}));
+
+  const list=el("div",{class:"fq-map-lists"});
+  root.appendChild(list);
+
+  function refreshMapStats(){
+    stats.children[0].querySelector("strong").textContent=String(state.mapPoints.length);
+    stats.children[1].querySelector("strong").textContent=String(state.grazingAreas.length);
+  }
+
+  function renderSavedList(){
+    list.innerHTML="";
+    list.appendChild(el("h3",{text:"Қазір орнын бөлісіп тұрған малшылар"}));
+    if(state.mode!=="cloud") {
+      list.appendChild(el("p",{class:"muted",text:"Басқа малшылардың орнын көру үшін Firebase аккаунтына кіріңіз. Offline Sandbox-та тек өз GPS орныңыз жұмыс істейді."}));
+    } else if(!state.members.length) {
+      list.appendChild(el("p",{class:"muted",text:"Шаруашылық қызметкерлері табылмады."}));
+    } else {
+      const shared=window.fqSharedLocations||[];
+      const active=shared.filter(x=>x.uid!==state.user?.uid && Date.now()-Number(x.updatedAtMs||0)<180000);
+      stats.children[2].querySelector("strong").textContent=String(active.length);
+      if(!active.length) list.appendChild(el("p",{class:"muted",text:"Әзірге орнын бөлісіп тұрған басқа малшы жоқ."}));
+      active.forEach(loc=>{
+        const member=state.members.find(m=>m.uid===loc.uid)||{};
+        const name=member.name||loc.name||"Қызметкер";
+        const age=Math.max(0,Math.round((Date.now()-Number(loc.updatedAtMs||Date.now()))/60000));
+        list.appendChild(el("div",{class:"fq-map-row"},[
+          el("span",{class:"fq-map-pin",text:"●"}),
+          el("span",{class:"fq-map-row-copy"},[
+            el("strong",{text:name}),
+            el("small",{text:"Жаңартылды: "+(age===0?"жаңа ғана":age+" мин. бұрын")+" · дәлдігі ±"+Math.round(loc.accuracy||0)+" м"})
+          ]),
+          el("button",{type:"button",class:"fq-map-delete",text:"Картадан көру",onClick:()=>{
+            if(leafletMap) leafletMap.setView([loc.lat,loc.lng],16,{animate:true});
+          }})
+        ]));
+      });
+    }
+    list.appendChild(el("h3",{text:"Сақталған белгілер"}));
+    if(!state.mapPoints.length)list.appendChild(el("p",{class:"muted",text:"Әзірге белгі жоқ. Картадан мал тұрған орынды белгілеңіз."}));
+    state.mapPoints.forEach(p=>list.appendChild(el("div",{class:"fq-map-row"},[
+      el("span",{class:"fq-map-pin",text:"⚑"}),
+      el("span",{class:"fq-map-row-copy"},[
+        el("strong",{text:p.label||"Мал орны"}),
+        el("small",{text:(p.group||"Топ көрсетілмеген")+" · "+Number(p.lat).toFixed(5)+", "+Number(p.lng).toFixed(5)})
+      ]),
+      el("button",{type:"button",class:"fq-map-delete",text:"Өшіру",onClick:()=>{
+        state.mapPoints=state.mapPoints.filter(x=>x.id!==p.id);
+        persistLocalSnapshot();drawMapLayers();refreshMapStats();renderSavedList();
+      }})
+    ])));
+    list.appendChild(el("h3",{text:"Жайылым аумақтары"}));
+    if(!state.grazingAreas.length)list.appendChild(el("p",{class:"muted",text:"Әзірге жайылым аумағы сақталмаған."}));
+    state.grazingAreas.forEach(area=>list.appendChild(el("div",{class:"fq-map-row"},[
+      el("span",{class:"fq-map-pin",text:"⬡"}),
+      el("span",{class:"fq-map-row-copy"},[
+        el("strong",{text:area.name}),
+        el("small",{text:area.points.length+" шекара нүктесі"})
+      ]),
+      el("button",{type:"button",class:"fq-map-delete",text:"Өшіру",onClick:()=>{
+        state.grazingAreas=state.grazingAreas.filter(x=>x.id!==area.id);
+        persistLocalSnapshot();drawMapLayers();refreshMapStats();renderSavedList();
+      }})
+    ])));
+  }
+
+  function drawMapLayers(){
+    if(!leafletMap||!markersLayer||!areasLayer)return;
+    markersLayer.clearLayers();areasLayer.clearLayers();
+    state.mapPoints.forEach(p=>L.marker([p.lat,p.lng]).addTo(markersLayer)
+      .bindPopup(L.popup().setContent(document.createTextNode((p.label||"Мал орны")+" · "+(p.group||"")))));
+    state.grazingAreas.forEach(area=>L.polygon(area.points.map(p=>[p.lat,p.lng]),{
+      color:"#18764d",fillColor:"#3d9a6c",fillOpacity:.2,weight:3
+    }).addTo(areasLayer).bindPopup(L.popup().setContent(document.createTextNode(area.name))));
+    if(mode==="area"&&vertices.length){
+      L.polyline(vertices.map(p=>[p.lat,p.lng]),{color:"#d28b22",dashArray:"6 6",weight:3}).addTo(areasLayer);
+      vertices.forEach(p=>L.circleMarker([p.lat,p.lng],{radius:5,color:"#d28b22"}).addTo(areasLayer));
+    }
+    if(myPosition) {
+      phoneLayer.clearLayers();
+      const blueIcon=L.divIcon({className:"fq-current-location-icon",html:'<span class="fq-current-location-dot"></span>',iconSize:[22,22],iconAnchor:[11,11]});
+      L.marker([myPosition.lat,myPosition.lng],{icon:blueIcon,zIndexOffset:1000})
+        .bindPopup("Сіздің телефоныңыздың орны").addTo(phoneLayer);
+      L.circle([myPosition.lat,myPosition.lng],{radius:myPosition.accuracy,color:"#2678e8",weight:1,fillColor:"#4b91f0",fillOpacity:.12}).addTo(phoneLayer);
+    }
+  }
+
+  function showPhonePosition(pos,center=true){
+    const lat=pos.coords.latitude,lng=pos.coords.longitude,accuracy=Math.max(5,pos.coords.accuracy||30);
+    myPosition={lat,lng,accuracy};
+    drawMapLayers();
+    if(center) leafletMap.setView([lat,lng],16,{animate:true});
+    status.textContent="Сіздің орныңыз анықталды. Дәлдігі шамамен "+Math.round(accuracy)+" м.";
+  }
+
+  function locatePhone(){
+    locateBtn.disabled=true;locateBtn.textContent="Орныңыз анықталуда...";
+    status.textContent="Android GPS рұқсатын сұрап жатыр. Рұқсат беріңіз...";
+    getFqCurrentPosition({enableHighAccuracy:true,timeout:30000,maximumAge:5000}).then(pos=>{
+      showPhonePosition(pos,true);
+      locateBtn.disabled=false;locateBtn.textContent="◎ Менің орналасқан жерім";
+    }).catch(err=>{
+      const msg=err.code===1
+        ?"GPS рұқсаты берілмеді. Android баптауларынан FARMER QAZ → Рұқсаттар → Орналасқан жерді қосыңыз."
+        :err.code===2
+          ?"GPS қызметі қолжетімсіз. Телефонның Location қызметін қосып, ашық жерде қайталап көріңіз."
+          :"GPS сигналы алынбады немесе уақыт аяқталды. Location қызметін қосып, қайта көріңіз.";
+      status.textContent=msg;locateBtn.disabled=false;locateBtn.textContent="◎ Менің орналасқан жерім";
+      showToast("Телефонның нақты орнын анықтау мүмкін болмады");
+    });
+  }
+
+  function startSharingFromUi(){
+    if(state.mode!=="cloud"||!state.fb||!state.user||!state.farm||state.farm.id==="none"){
+      showToast("Орналасуды басқа малшылармен бөлісу үшін Firebase арқылы кіріңіз.");return;
+    }
+    fqLocationSharing=true;shareBtn.textContent="Орналасуды бөлісуді тоқтату";
+    status.textContent="Android GPS рұқсатын сұрап жатыр. Орналасуды бөлісуге рұқсат беріңіз.";
+    const {doc,setDoc}=state.fb;
+    startFqPositionWatch(async pos=>{
+      if(!fqLocationSharing)return;
+      showPhonePosition(pos,false);
+      const now=Date.now();
+      if(now-fqLastLocationPublishAt<15000 && fqLastLocationPublishAt!==0)return;
+      fqLastLocationPublishAt=now;
+      const payload={
+        uid:state.user.uid,
+        name:String((state.members.find(m=>m.uid===state.user.uid)||{}).name||state.user.name||"Малшы").slice(0,80),
+        lat:pos.coords.latitude,
+        lng:pos.coords.longitude,
+        accuracy:Math.min(10000,Math.max(0,Number(pos.coords.accuracy)||0)),
+        sharing:true,
+        updatedAtMs:now
+      };
+      try {
+        await setDoc(doc(state.fb.db,"farms/"+state.farm.id+"/locations/"+state.user.uid),payload);
+        status.textContent="Орналасуыңыз шаруашылық мүшелеріне көрсетіліп тұр. Дәлдігі ±"+Math.round(payload.accuracy)+" м.";
+      } catch(err) {
+        status.textContent="Орналасуды жіберу мүмкін болмады. Интернет пен Firebase рұқсатын тексеріңіз.";
+      }
+    },err=>{
+      fqLocationSharing=false;fqLocationWatchId=null;shareBtn.textContent="Орналасқан жерімді бөлісу";
+      status.textContent=err.code===1?"GPS рұқсаты берілмеді. Бөлісу қосылмады.":"GPS сигналы табылмады. Орналасуды бөлісу тоқтатылды.";
+      showToast("GPS арқылы бөлісу іске қосылмады");
+    }).then(handle=>{
+      if(fqLocationSharing)fqLocationWatchId=handle;
+      else clearFqPositionWatch(handle).catch(()=>{});
+    }).catch(err=>{
+      fqLocationSharing=false;fqLocationWatchId=null;shareBtn.textContent="Орналасқан жерімді бөлісу";
+      status.textContent=err.code===1?"Android GPS рұқсаты берілмеді. Баптаулардан Location рұқсатын қосыңыз.":"GPS бақылауын іске қосу мүмкін болмады.";
+      showToast("GPS арқылы бөлісу қосылмады");
+    });
+  }
+
+  async function stopSharingFromUi(){
+    stopFqLocationSharing(false);
+    shareBtn.textContent="Орналасқан жерімді бөлісу";
+    status.textContent="Орналасуды бөлісу тоқтатылды. Сервердегі соңғы нүкте өшірілуде...";
+    if(state.mode==="cloud"&&state.fb&&state.user&&state.farm?.id){
+      try {
+        const {doc,deleteDoc}=state.fb;
+        await deleteDoc(doc(state.fb.db,"farms/"+state.farm.id+"/locations/"+state.user.uid));
+        status.textContent="Орналасуды бөлісу тоқтатылды. Орныңыз басқа малшыларға көрсетілмейді.";
+      } catch(err) {
+        status.textContent="Бөлісу осы телефонда тоқтады. Соңғы нүктені өшіру үшін интернетке қосылыңыз.";
+      }
+    } else status.textContent="Орналасуды бөлісу тоқтатылды.";
+  }
+
+  function listenToSharedLocations(){
+    if(state.mode!=="cloud"||!state.fb||!state.farm||state.farm.id==="none")return;
+    if(fqLocationUnsubscribe)fqLocationUnsubscribe();
+    const {collection,onSnapshot}=state.fb;
+    fqLocationUnsubscribe=onSnapshot(collection(state.fb.db,"farms/"+state.farm.id+"/locations"),snap=>{
+      const shared=snap.docs.map(d=>({id:d.id,...d.data()}))
+        .filter(x=>x.sharing===true && x.uid!==state.user?.uid && Date.now()-Number(x.updatedAtMs||0)<180000);
+      window.fqSharedLocations=shared;
+      staffLayer.clearLayers();
+      shared.forEach(loc=>{
+        if(typeof loc.lat!=="number"||typeof loc.lng!=="number")return;
+        const member=state.members.find(m=>m.uid===loc.uid)||{};
+        const name=member.name||loc.name||"Малшы";
+        L.marker([loc.lat,loc.lng]).addTo(staffLayer)
+          .bindPopup(L.popup().setContent(document.createTextNode(name+" · ортақ GPS орны")));
+      });
+      renderSavedList();
+    },err=>{
+      status.textContent="Малшылардың GPS орны жүктелмеді. Firebase қауіпсіздік ережелері мен интернетті тексеріңіз.";
+    });
+  }
+
+  renderSavedList();
+  if(!window.L){
+    mapEl.textContent="Карта кітапханасы жүктелмеді. Интернетті тексеріп, бетті қайта ашыңыз.";
+    mapEl.classList.add("fq-map-unavailable");status.textContent="Карта іске қосылмады.";return;
+  }
+
+  leafletMap=L.map(mapEl,{zoomControl:true,preferCanvas:true}).setView([48.0196,66.9237],5);
+  const tiles=L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap contributors"}).addTo(leafletMap);
+  tiles.on("tileerror",()=>{status.textContent="Карта қабаттары жүктелмей жатыр. Интернет байланысын тексеріңіз.";});
+  markersLayer=L.layerGroup().addTo(leafletMap);
+  areasLayer=L.layerGroup().addTo(leafletMap);
+  phoneLayer=L.layerGroup().addTo(leafletMap);
+  staffLayer=L.layerGroup().addTo(leafletMap);
+  drawMapLayers();
+  leafletMap.on("click",e=>{
+    if(mode==="pin"){
+      const label=prompt("Белгінің атауы (мысалы: №1 табын):","Мал тобы");
+      if(label===null){mode="view";return;}
+      const group=prompt("Мал тобы / иесі:","№1 табын")||"";
+      state.mapPoints.push({id:"pin_"+Date.now(),lat:e.latlng.lat,lng:e.latlng.lng,label:label.trim()||"Мал орны",group,source:"manual",createdAt:Date.now()});
+      mode="view";persistLocalSnapshot();drawMapLayers();refreshMapStats();renderSavedList();
+      status.textContent="Малдың орны картада сақталды.";showToast("Карта белгісі сақталды");
+    }else if(mode==="area"){
+      vertices.push({lat:e.latlng.lat,lng:e.latlng.lng});drawMapLayers();
+      status.textContent="Шекара нүктелері: "+vertices.length+". Сызуды аяқтап, «Аумақты сақтау» батырмасын басыңыз.";
+    }
+  });
+  setTimeout(()=>leafletMap.invalidateSize(true),250);
+  listenToSharedLocations();
+  // Ask for GPS when opening the map; successful GPS fixes the map on the actual country/region.
+  locatePhone();
+  if(fqLocationSharing)shareBtn.textContent="Орналасуды бөлісуді тоқтату";
 }
 
 // --- PAGE 1: DASHBOARD ---
 function renderDashboard(root) {
   const today = localDateISO();
-  const activeWithdrawals = state.animals.filter(
-    (a) => (a.withdrawalMeatUntil && a.withdrawalMeatUntil >= today) || (a.withdrawalMilkUntil && a.withdrawalMilkUntil >= today)
+  const activeWithdrawals = state.animals.filter((a) =>
+    (a.withdrawalMeatUntil && a.withdrawalMeatUntil >= today) ||
+    (a.withdrawalMilkUntil && a.withdrawalMilkUntil >= today)
   ).length;
+  const openTasks = state.tasks.filter((x) => x.status !== "done").length;
+  const groups = new Set(state.animals.map((a) => a.group).filter(Boolean)).size;
 
-  root.appendChild(el("div", { class: "page-head" }, [
-    el("div", {}, [
-      el("h2", { text: `${state.farm.name}` }),
-      el("span", { class: "muted", text: `${t("nav_dashboard")} · ${today}` })
+  root.appendChild(el("div", { class: "fq-home-head" }, [
+    el("div", { class: "fq-brand-mini" }, [
+      el("div", { class: "fq-brand-mark", text: "🌱" }),
+      el("div", {}, [
+        el("strong", { text: "FARMER QAZ" }),
+        el("small", { text: state.farm?.name || "Ұлттық цифрлық мал шаруашылығы" })
+      ])
     ]),
-    hasRole("owner", "shepherd") ? el("button", { class: "btn btn-primary", text: "+ " + t("addAnimal"), onClick: () => openAnimalFormModal() }) : null
+    el("span", { class: "fq-plan-pill", text: "● ТЕГІН НҰСҚА" })
   ]));
 
-  const cards = el("div", { class: "cards-4" }, [
-    statCard("🐄", t("nav_livestock"), String(state.animals.length)),
-    statCard("🩺", "Каренция (белсенді)", String(activeWithdrawals)),
-    statCard("☑", t("nav_tasks"), String(state.tasks.filter((x) => x.status !== "done").length)),
-    statCard("⏳", t("queued"), String(state.outboxCount))
-  ]);
-  root.appendChild(cards);
+  root.appendChild(el("section", { class: "fq-hero" }, [
+    el("div", { class: "fq-date-line", text: today + " · " + new Intl.DateTimeFormat(state.lang === "ru" ? "ru-RU" : "kk-KZ", { weekday: "long" }).format(new Date()) }),
+    el("h2", { text: "Мал шаруашылығыңызды бір жерден басқарыңыз" }),
+    el("p", { text: "Малдың есебін жүргізіңіз, топтаңыз және күнделікті жұмысты бақылаңыз." }),
+    el("button", { class: "fq-hero-action", type: "button", onClick: () => openAnimalFormModal() }, [
+      el("span", { text: "+" }), el("span", { text: "Мал тобын қосу" })
+    ])
+  ]));
 
-  const panel = el("div", { class: "panel" }, [
-    el("div", { class: "panel-head" }, [el("h3", { text: "8 санат бойынша мал басы / Поголовье по 8 видам" })])
+  const stats = el("div", { class: "fq-stats-grid" }, [
+    el("article", { class: "fq-stat" }, [el("small", { text: "Жалпы мал басы" }), el("strong", { text: String(state.animals.length) }), el("span", { text: "тіркелген мал" })]),
+    el("article", { class: "fq-stat" }, [el("small", { text: "Мал топтары" }), el("strong", { text: String(groups) }), el("span", { text: "қалыптастырылған" })]),
+    el("article", { class: "fq-stat" }, [el("small", { text: "Ашық тапсырма" }), el("strong", { text: String(openTasks) }), el("span", { text: "орындалуы керек" })]),
+    el("article", { class: "fq-stat" }, [el("small", { text: "Каренция" }), el("strong", { text: String(activeWithdrawals) }), el("span", { text: "шектеудегі мал" })])
   ]);
-  const grid = el("div", { class: "cards-4" });
-  for (const sp of SPECIES_KEYS) {
-    const cnt = state.animals.filter((a) => a.species === sp).length;
-    grid.appendChild(el("div", { class: "card" }, [
-      el("div", { class: "muted", text: t(`species_${sp}`) }),
-      el("div", { class: "stat-num", text: String(cnt) })
+  root.appendChild(stats);
+
+  root.appendChild(el("div", { class: "fq-section-title" }, [
+    el("div", {}, [el("small", { text: "ЖЫЛДАМ ҚОЛЖЕТІМДІЛІК" }), el("h3", { text: "Негізгі бөлімдер" })])
+  ]));
+  const quick = el("div", { class: "fq-quick-grid" });
+  const items = [
+    ["✧", "AI көмекші", "Мал туралы ақпарат", "ai", "ai"],
+    ["♡", "Төлдеу", "Төлдеу күнін бақылау", "livestockHub", "birth"],
+    ["▦", "Күнтізбе", "Маңызды күндер", "livestockHub", "calendar"],
+    ["⚖", "Салмақ", "Өсу динамикасы", "livestockHub", "weight"],
+    ["▤", "Шығын журналы", "Кіріс пен шығыс", "reportsHub", "expenses"],
+    ["⌕", "Ауру белгілері", "Алғашқы ақпарат", "vetHub", "symptoms"]
+  ];
+  for (const [icon, title, desc, page, action] of items) {
+    quick.appendChild(el("button", { class: "fq-quick-card", type: "button", onClick: () => {
+      goToPage(page);
+      if (page === "livestockHub" && action !== "livestockHub") setTimeout(() => document.querySelector('[data-module="' + action + '"]')?.click(), 0);
+      if (page === "reportsHub" && action === "expenses") setTimeout(() => document.querySelector('[data-module="expenses"]')?.click(), 0);
+      if (page === "vetHub" && action === "symptoms") setTimeout(() => document.querySelector('[data-module="symptoms"]')?.click(), 0);
+    } }, [
+      el("span", { class: "fq-quick-icon", text: icon }),
+      el("strong", { text: title }),
+      el("small", { text: desc }),
+      el("span", { class: "fq-card-chevron", text: "›" })
     ]));
   }
-  panel.appendChild(grid);
-  root.appendChild(panel);
+  root.appendChild(quick);
+  root.appendChild(el("p", { class: "fq-local-note", text: "Офлайн әзірлеу режимі · Мәліметтер осы құрылғыда сақталады" }));
 }
 
 function statCard(icon, label, val) {
@@ -736,6 +1160,174 @@ function statCard(icon, label, val) {
   ]);
 }
 
+// --- FARMER QAZ: FIVE-TAB LIVESTOCK HUB ---
+function renderLivestockHub(root) {
+  root.appendChild(el("div", { class: "fq-page-intro" }, [
+    el("small", { text: "FARMER QAZ / МАЛЫМ" }),
+    el("h2", { text: "Малым" }),
+    el("p", { text: "Топтар, жем-шөп, мал төлдеуі және өлшеулер." })
+  ]));
+  const grid = el("div", { class: "fq-module-list" });
+  const modules = [
+    ["🌾","Азық","Жем мөлшері мен уақытын, ескертулерді","feed"],
+    ["🏷","Мал карточкалары","Әр малға бирка, салмақ, тарих, вакцина және ем журналы","animals"],
+    ["♡","Төлдеу","Ұрықтандыру күнінен төлдеу күнін есептеу","birth"],
+    ["💉","Емдеу","Укол мен дәрі уақытын, салым белгісін","treatment"],
+    ["⚖","Қойма","Жем қалдығы, қанша күнге жетеді, жем шығыны","store"],
+    ["＋","Қызметкер қосу","Қызметкерлер, тапсырма мен есеп бөлімдері","team"],
+    ["⚖","Салмақ","Салмақ тарихы және орташа тәуліктік салмақ қосу","weight"],
+    ["🥛","Сүт журналы","Күнделікті сүт мөлшері, орташа және төмендеу","milklog"],
+    ["▦","Күнтізбе","Вакцина, өңдеу, салмақ өлшеу және ескертулер","calendar"]
+  ];
+  for (const [icon,title,desc,id] of modules) {
+    grid.appendChild(el("button", { class: "fq-module-card", type: "button", "data-module": id, onClick: () => {
+      if (id === "map") { goToPage("map"); return; }
+      if (id === "animals") { goToPage("livestock"); return; }
+      if (id === "treatment") { goToPage("vet"); return; }
+      if (id === "team") { goToPage("staff"); return; }
+      openLivestockUtility(id,title);
+    } }, [
+      el("span", { class: "fq-module-icon", text: icon }),
+      el("span", { class: "fq-module-copy" }, [el("strong", { text: title }),el("small", { text: desc })]),
+      el("span", { class: "fq-card-chevron", text: "›" })
+    ]));
+  }
+  root.appendChild(grid);
+}
+function openLivestockUtility(kind,title) {
+  const overlay=el("div",{class:"modal-back",role:"dialog","aria-modal":"true"});
+  const modal=el("div",{class:"modal fq-utility-modal"},[el("div",{class:"panel-head"},[el("h3",{text:title}),el("button",{class:"btn btn-secondary",text:"✕",onClick:()=>overlay.remove()})])]);
+  const form=el("form",{class:"form-grid"});
+  const animal=el("select",{},[el("option",{value:"",text:"Малды таңдаңыз"}),...state.animals.map(a=>el("option",{value:a.id,text:a.earTag||a.id}))]);
+  const addField=(label,input)=>form.appendChild(fieldWrap(label,input));
+  addField("Мал",animal);
+  const note=el("textarea",{rows:"2",placeholder:"Қосымша мәлімет"});
+  let date=el("input",{type:"date",value:localDateISO()});
+  let qty=null,unit=null;
+  if(kind==="feed"||kind==="store"){
+    qty=el("input",{type:"number",min:"0",step:"0.1",required:"true",placeholder:"Мөлшері"});
+    unit=el("input",{placeholder:"Азық түрі (шөп, жем, сүрлем)",required:"true"});
+    addField("Азық түрі",unit);addField(kind==="feed"?"Тәуліктік мөлшері (кг)":"Қоймадағы мөлшері (кг)",qty);
+  }else if(kind==="birth"){
+    date=el("input",{type:"date",required:"true",value:localDateISO()});
+    addField("Болжамды төлдеу күні",date);
+  }else if(kind==="weight"){
+    qty=el("input",{type:"number",min:"0",step:"0.1",required:"true",placeholder:"Салмақ (кг)"});
+    addField("Өлшенген күні",date);addField("Салмағы (кг)",qty);
+  }else if(kind==="milklog"){
+    qty=el("input",{type:"number",min:"0",step:"0.1",required:"true",placeholder:"Сүт (литр)"});
+    addField("Күні",date);addField("Сүт мөлшері (л)",qty);
+  }else{
+    const titleIn=el("input",{required:"true",placeholder:"Іс-шара атауы"});
+    addField("Күні",date);addField("Іс-шара",titleIn);
+    form.appendChild(fieldWrap("Атауы",titleIn));
+  }
+  addField("Ескерту",note);
+  form.appendChild(el("button",{type:"submit",class:"btn btn-primary",text:"Жазбаны сақтау"}));
+  form.addEventListener("submit",async e=>{
+    e.preventDefault();
+    const row={id:kind+"_"+Date.now(),type:"livestock_"+kind,animalId:animal.value||null,date:date.value,note:note.value.trim(),createdAtMs:Date.now(),_syncStatus:"local"};
+    if(qty)row.quantity=Number(qty.value);
+    if(unit)row.feedType=unit.value.trim();
+    if(kind==="calendar")row.title=form.querySelector('input[placeholder="Іс-шара атауы"]')?.value.trim()||"Іс-шара";
+    if(kind==="birth")row.event="Болжамды төлдеу";
+    state.vetLogs.unshift(row);await persistLocalSnapshot();overlay.remove();showToast("Жазба жергілікті түрде сақталды");
+  });
+  modal.appendChild(form);overlay.appendChild(modal);document.body.appendChild(overlay);
+  overlay.addEventListener("click",e=>{if(e.target===overlay)overlay.remove();});
+}
+
+// --- LEARNING TAB ---
+const AGRO_EDITORIAL = [
+  {id:"ed_1",kind:"article",category:"КЕҢЕС",title:"Қыста малға су беруді неге бақылау керек?",body:"Суару тәртібі малдың азықты тұтынуына және жалпы жағдайына әсер етеді. Суаттың тазалығын, мұздап қалмауын және судың қолжетімділігін күн сайын тексеріңіз.",author:"FARMER QAZ редакциясы",date:"Бүгін",icon:"💧"},
+  {id:"ed_2",kind:"article",category:"МАЛ КҮТІМІ",title:"Жаңа туған төлді бақылаудың қысқа тізімі",body:"Төлдің тынысын, белсенділігін, уыз қабылдауын және кіндік күтімін бақылаңыз. Әлсіздік байқалса, ветеринарға жүгініңіз.",author:"FARMER QAZ редакциясы",date:"Нұсқаулық",icon:"🐄"},
+  {id:"ed_3",kind:"article",category:"АЗЫҚТАНДЫРУ",title:"Азық қорын алдын ала есептеу",body:"Бір басқа тәуліктік азық мөлшерін мал санына және жоспарланған күнге көбейтіп, қорды тұрақты түгендеп отырыңыз.",author:"FARMER QAZ редакциясы",date:"Практикалық кеңес",icon:"🌾"}
+];
+function renderLearningPage(root) {
+  const tabs=[["feed","Лента"],["questions","Сұрақтар"],["market","Нарық"],["learn","Білім"]];
+  let active="feed";
+  root.appendChild(el("div",{class:"fq-page-intro"},[
+    el("small",{text:"FARMER QAZ / COMMUNITY"}),
+    el("h2",{text:"Агро әлем"}),
+    el("p",{text:"Малшылардың тәжірибесі, пайдалы кеңестер және ауыл шаруашылығы жаңалықтары."})
+  ]));
+  const tabbar=el("div",{class:"fq-agro-tabs"});
+  const content=el("div",{class:"fq-agro-content"});
+  const draw=()=>{
+    tabbar.innerHTML="";
+    for(const [id,label] of tabs) tabbar.appendChild(el("button",{class:"fq-agro-tab"+(active===id?" active":""),type:"button",text:label,onClick:()=>{active=id;draw();}}));
+    content.innerHTML="";
+    if(active==="feed"){
+      content.appendChild(el("button",{class:"fq-compose-card",type:"button",onClick:()=>openAgroPostModal("post")},[
+        el("span",{class:"fq-compose-avatar",text:"🌱"}),
+        el("span",{class:"fq-compose-placeholder",text:"Шаруашылығыңызда не жаңалық? Бөлісіңіз..."}),
+        el("span",{class:"fq-compose-plus",text:"＋"})
+      ]));
+      const posts=[...AGRO_EDITORIAL,...state.agroPosts.filter(p=>p.kind!=="listing"&&p.kind!=="question")].sort((x,y)=>(y.createdAtMs||0)-(x.createdAtMs||0));
+      posts.forEach(p=>content.appendChild(renderAgroPost(p)));
+    } else if(active==="questions"){
+      content.appendChild(el("button",{class:"fq-primary-wide",type:"button",text:"+ Сұрақ қою",onClick:()=>openAgroPostModal("question")}));
+      const posts=state.agroPosts.filter(p=>p.kind==="question");
+      if(!posts.length) content.appendChild(emptyAgro("Әзірге сұрақ жоқ","Алғашқы сұрақты қойып, малшылармен тәжірибе бөлісіңіз."));
+      posts.forEach(p=>content.appendChild(renderAgroPost(p)));
+    } else if(active==="market"){
+      content.appendChild(el("button",{class:"fq-primary-wide",type:"button",text:"+ Хабарландыру қосу",onClick:()=>openAgroPostModal("listing")}));
+      const posts=state.agroPosts.filter(p=>p.kind==="listing");
+      if(!posts.length) content.appendChild(emptyAgro("Нарық әзірге бос","Мал, жем-шөп немесе ауыл шаруашылығы өнімін ұсынуға болады."));
+      posts.forEach(p=>content.appendChild(renderAgroPost(p)));
+    } else {
+      const topics=[["🐄","Ірі қара шаруашылығы","Азықтандыру, тұқым, төл өсіру және өнімділік."],["🐑","Қой және ешкі","Жайылым, бордақылау, жүн және төл күтімі."],["🐎","Жылқы шаруашылығы","Жылқыны күтіп-бағу, азықтандыру және көбейту."],["🐪","Түйе шаруашылығы","Түйе күтімі, сүт және ет бағыттары."],["🐔","Құс шаруашылығы","Құс азығы, күтімі және өнім алу."],["🩺","Ветеринариялық сауат","Профилактика, бақылау және маманға жүгіну."]];
+      for(const [icon,title,desc] of topics) content.appendChild(el("article",{class:"fq-module-card fq-learning-topic"},[el("span",{class:"fq-module-icon",text:icon}),el("span",{class:"fq-module-copy"},[el("strong",{text:title}),el("small",{text:desc})])]));
+      content.appendChild(el("p",{class:"fq-local-note",text:"Оқу материалдары кезең-кезеңімен толықтырылады. Ветеринариялық диагнозды маман қояды."}));
+    }
+  };
+  root.appendChild(tabbar);root.appendChild(content);draw();
+}
+function emptyAgro(title,desc){return el("div",{class:"fq-empty-state"},[el("strong",{text:title}),el("p",{text:desc})]);}
+function renderAgroPost(post){
+  const card=el("article",{class:"fq-post-card"});
+  card.appendChild(el("div",{class:"fq-post-head"},[
+    el("span",{class:"fq-post-avatar",text:post.icon||"🌱"}),
+    el("span",{class:"fq-post-author"},[el("strong",{text:post.author||"FARMER QAZ қолданушысы"}),el("small",{text:post.date||"Жаңа жарияланым"})]),
+    el("span",{class:"fq-post-kind",text:post.category||(post.kind==="question"?"СҰРАҚ":post.kind==="listing"?"НАРЫҚ":"ЖАЗБА")})
+  ]));
+  if(post.title)card.appendChild(el("h3",{class:"fq-post-title",text:post.title}));
+  if(post.body)card.appendChild(el("p",{class:"fq-post-body",text:post.body}));
+  if(post.kind==="listing"){
+    card.appendChild(el("div",{class:"fq-listing-price",text:(Number(post.price)||0).toLocaleString("ru-RU")+" ₸"}));
+    card.appendChild(el("small",{class:"fq-post-meta",text:[post.location,post.contact].filter(Boolean).join(" · ")||"Байланыс мәліметі көрсетілмеген"}));
+  }
+  const actions=el("div",{class:"fq-post-actions"});
+  const liked=(post.likes||[]).includes("local_owner");
+  actions.appendChild(el("button",{type:"button",class:"fq-post-action"+(liked?" selected":""),text:"♥ "+(post.likes?.length||0),onClick:async()=>{post.likes=post.likes||[];post.likes=liked?post.likes.filter(x=>x!=="local_owner"):[...post.likes,"local_owner"];await persistLocalSnapshot();goToPage("learning");}}));
+  actions.appendChild(el("button",{type:"button",class:"fq-post-action",text:"↗ Бөлісу",onClick:()=>{if(navigator.share)navigator.share({title:post.title||"FARMER QAZ",text:post.body||"",url:location.href}).catch(()=>{});else showToast("Бөлісу үшін браузер мәзірін пайдаланыңыз");}}));
+  card.appendChild(actions);return card;
+}
+function openAgroPostModal(kind){
+  const overlay=el("div",{class:"modal-back",role:"dialog","aria-modal":"true"});
+  const labels={post:"Жазба жариялау",question:"Сұрақ қою",listing:"Нарыққа хабарландыру"};
+  const modal=el("div",{class:"modal fq-utility-modal"},[el("div",{class:"panel-head"},[el("h3",{text:labels[kind]}),el("button",{class:"btn btn-secondary",text:"✕",onClick:()=>overlay.remove()})])]);
+  const form=el("form",{class:"form-grid"});
+  const title=el("input",{placeholder:kind==="question"?"Сұрағыңыздың тақырыбы":kind==="listing"?"Мысалы: Еділбай қой сатылады":"Тақырып (міндетті емес)",required:kind!=="post"});
+  const body=el("textarea",{rows:"4",placeholder:kind==="question"?"Мәселені толық сипаттаңыз":kind==="listing"?"Малдың/өнімнің сипаттамасы, саны, жағдайы":"Өз тәжірибеңізбен немесе жаңалығыңызбен бөлісіңіз...",required:"true"});
+  form.appendChild(fieldWrap("Тақырып",title));form.appendChild(fieldWrap(kind==="listing"?"Сипаттамасы":"Мәтін",body));
+  let price=null,place=null,contact=null;
+  if(kind==="listing"){
+    price=el("input",{type:"number",min:"0",step:"1",placeholder:"Бағасы (₸)",required:"true"});
+    place=el("input",{placeholder:"Облыс / аудан / ауыл"});
+    contact=el("input",{placeholder:"Байланыс тәсілі (міндетті емес)"});
+    form.appendChild(fieldWrap("Бағасы (₸)",price));form.appendChild(fieldWrap("Орналасқан жері",place));form.appendChild(fieldWrap("Байланыс",contact));
+  }
+  form.appendChild(el("button",{type:"submit",class:"btn btn-primary",text:"Жариялау"}));
+  form.addEventListener("submit",async e=>{
+    e.preventDefault();
+    const item={id:"agro_"+Date.now(),kind,title:title.value.trim(),body:body.value.trim(),author:"Менің шаруашылығым",date:localDateISO(),createdAtMs:Date.now(),likes:[],icon:kind==="question"?"❓":kind==="listing"?"🛒":"🌱",category:kind==="question"?"СҰРАҚ":kind==="listing"?"НАРЫҚ":"ҚОЛДАНУШЫ ЖАЗБАСЫ"};
+    if(price)item.price=Number(price.value);if(place)item.location=place.value.trim();if(contact)item.contact=contact.value.trim();
+    state.agroPosts.unshift(item);await persistLocalSnapshot();overlay.remove();goToPage("learning");showToast("Жарияланым осы құрылғыда сақталды");
+  });
+  modal.appendChild(form);overlay.appendChild(modal);document.body.appendChild(overlay);
+  overlay.addEventListener("click",e=>{if(e.target===overlay)overlay.remove();});
+}
 // --- PAGE 2: LIVESTOCK ---
 function renderLivestock(root) {
   let searchQ = "";
@@ -1310,6 +1902,143 @@ function renderVetPage(root) {
   }
 }
 
+// --- DOSAGRO-INSPIRED VETERINARY HUB ---
+function renderVetHub(root) {
+  root.appendChild(el("div", { class: "fq-page-intro" }, [
+    el("small", { text: "FARMER QAZ / ВЕТЕРИНАР" }),
+    el("h2", { text: "Ветеринария" }),
+    el("p", { text: "Малдың денсаулығын бақылау, емдеу жазбалары және профилактика." })
+  ]));
+  const grid = el("div", { class: "fq-module-list" });
+  const modules = [
+    ["✧","AI көмекші","Малдың жағдайын сипаттап, келесі қадам туралы ақпарат алыңыз.","ai"],
+    ["⌕","Белгілер анықтағышы","Ауру белгілері бойынша бастапқы ақпарат пен ескерту.","symptoms"],
+    ["💉","Емдеу","Укол мен дәрі уақытын, салым белгісін тіркеу.","vet"],
+    ["▤","Дәрі-дәрмек","Қолданылатын препараттар мен жарамдылық мерзімі.","medicines"],
+    ["♡","Денсаулық","Вакцина және препараттар тізімі.","health"],
+    ["▦","Вакцина күнтізбесі","Егу, құрт айдау және ескертулер.","vaccines"]
+  ];
+  for (const [icon,title,desc,id] of modules) {
+    grid.appendChild(el("button", { class: "fq-module-card", type: "button", "data-module": id, onClick: () => {
+      if (id === "vet" || id === "ai") { goToPage(id); return; }
+      openVetUtility(id);
+    } }, [
+      el("span", { class: "fq-module-icon", text: icon }),
+      el("span", { class: "fq-module-copy" }, [el("strong", { text: title }),el("small", { text: desc })]),
+      el("span", { class: "fq-card-chevron", text: "›" })
+    ]));
+  }
+  root.appendChild(grid);
+}
+function openVetUtility(kind) {
+  const names = { symptoms:"Белгілер анықтағышы", medicines:"Дәрі-дәрмек журналы", health:"Денсаулық жазбалары", vaccines:"Вакцина күнтізбесі" };
+  const title = names[kind] || "Ветеринария";
+  const panel = el("div", { class: "modal-back", role: "dialog", "aria-modal": "true" });
+  const card = el("div", { class: "modal fq-utility-modal" }, [
+    el("div", { class: "panel-head" }, [el("h3", { text: title }),el("button", { class:"btn btn-secondary",text:"✕",onClick:()=>panel.remove() })])
+  ]);
+  if (kind === "symptoms") {
+    const animal=el("select",{},[el("option",{value:"",text:"Малды таңдаңыз"}),...state.animals.map(a=>el("option",{value:a.id,text:a.earTag||a.id}))]);
+    const symptoms=el("textarea",{rows:"4",placeholder:"Байқалған белгілерді жазыңыз: тәбет, дене қызуы, тыныс алу, ақсау..."});
+    card.appendChild(el("p",{class:"muted",text:"Бұл құрал диагноз қоймайды. Ауыр немесе тез нашарлаған жағдайда ветеринарға дереу хабарласыңыз."}));
+    card.appendChild(fieldWrap("Мал",animal));card.appendChild(fieldWrap("Белгілер",symptoms));
+    card.appendChild(el("button",{class:"btn btn-primary",text:"Жазбаны сақтау",onClick:async()=>{if(!symptoms.value.trim()){showToast("Белгілерді енгізіңіз");return;}state.vetLogs.unshift({id:"sym_"+Date.now(),type:"symptoms",animalId:animal.value||null,symptoms:symptoms.value.trim(),createdAtMs:Date.now(),_syncStatus:"local"});await persistLocalSnapshot();panel.remove();showToast("Белгілер жазбасы сақталды");}}));
+  } else {
+    const form=el("form",{class:"form-grid"});
+    const animal=el("select",{},[el("option",{value:"",text:"Малды таңдаңыз"}),...state.animals.map(a=>el("option",{value:a.id,text:a.earTag||a.id}))]);
+    const name=el("input",{required:"true",placeholder:kind==="vaccines"?"Вакцина атауы":"Препарат / жазба атауы"});
+    const date=el("input",{type:"date",required:"true",value:localDateISO()});
+    const note=el("textarea",{rows:"2",placeholder:"Ескерту"});
+    form.appendChild(fieldWrap("Мал",animal));form.appendChild(fieldWrap(kind==="vaccines"?"Вакцина атауы":"Атауы",name));form.appendChild(fieldWrap("Күні",date));form.appendChild(fieldWrap("Ескерту",note));
+    form.appendChild(el("button",{class:"btn btn-primary",type:"submit",text:"Сақтау"}));
+    form.addEventListener("submit",async e=>{e.preventDefault();state.vetLogs.unshift({id:kind+"_"+Date.now(),type:kind,animalId:animal.value||null,name:name.value.trim(),date:date.value,note:note.value.trim(),createdAtMs:Date.now(),_syncStatus:"local"});await persistLocalSnapshot();panel.remove();showToast("Жазба сақталды");});
+    card.appendChild(form);
+  }
+  panel.appendChild(card);document.body.appendChild(panel);
+  panel.addEventListener("click",e=>{if(e.target===panel)panel.remove();});
+}
+
+// --- DOSAGRO-INSPIRED REPORTS HUB ---
+function renderReportsHub(root) {
+  root.appendChild(el("div", { class: "fq-page-intro" }, [
+    el("small", { text: "FARMER QAZ / ЕСЕП" }),
+    el("h2", { text: "Есеп және калькуляторлар" }),
+    el("p", { text: "Бордақы, сауын, рацион және шаруашылық қаржысын есептеңіз." })
+  ]));
+  const grid=el("div",{class:"fq-module-list"});
+  const modules=[
+    ["🐑","Бордақы қой","Қой бордақылауының шығыны мен болжамды пайдасы","sheep"],
+    ["🐂","Бордақы бұқа","Бордақы кезеңінің жем-шөбі, шығыны және табысы","bull"],
+    ["🐎","Жылқы (ет бағыты)","Ет бағытындағы бордақы есебі","horse"],
+    ["🥛","Сауын сиыр","Сүт көлемі, мерзімі және түсім есебі","milk"],
+    ["🌾","Сиыр рационы","Бір басқа тәуліктік азық мөлшері мен құны","ration"],
+    ["♡","Зекет калькуляторы","Мал саны бойынша ақпараттық есеп","zakat"],
+    ["▤","Шығын журналы","Шаруашылықтың күнделікті шығындары","expenses"],
+    ["₸","Несие калькуляторы","Айлық төлем мен жалпы артық төлем","loan"],
+    ["◆","Менің бағаларым","Өз өңіріңіздегі сатып алу/сату бағаларын енгізу","prices"],
+    ["⇧","Есеп шығару","Мал есебін CSV түрінде экспорттау","export"]
+  ];
+  for(const [icon,title,desc,id] of modules) grid.appendChild(el("button",{class:"fq-module-card",type:"button","data-module":id,onClick:()=>openFarmCalculator(id,title)},[
+    el("span",{class:"fq-module-icon",text:icon}),el("span",{class:"fq-module-copy"},[el("strong",{text:title}),el("small",{text:desc})]),el("span",{class:"fq-card-chevron",text:"›"})
+  ]));
+  root.appendChild(grid);
+}
+function openFarmCalculator(kind,title) {
+  const overlay=el("div",{class:"modal-back",role:"dialog","aria-modal":"true"});
+  const modal=el("div",{class:"modal fq-utility-modal"},[el("div",{class:"panel-head"},[el("h3",{text:title}),el("button",{class:"btn btn-secondary",text:"✕",onClick:()=>overlay.remove()})])]);
+  const form=el("form",{class:"form-grid"});
+  const fields=[];
+  const add=(label,placeholder,type="number",step="0.01")=>{const input=el("input",{type,placeholder,step,min:type==="number"?"0":undefined,required:"true"});fields.push(input);form.appendChild(fieldWrap(label,input));return input;};
+  let result=el("div",{class:"fq-calc-result",text:"Нәтиже енгізілген деректер бойынша көрсетіледі."});
+  if(["sheep","bull","horse"].includes(kind)){
+    const head=add("Мал саны (бас)","Мысалы: 20","number","1");
+    const buy=add("Сатып алу бағасы (₸/бас)","Мысалы: 80000");
+    const sell=add("Сату бағасы (₸/бас)","Мысалы: 120000");
+    const feed=add("Азық шығыны (₸/бас)","Мысалы: 15000");
+    form.addEventListener("submit",e=>{e.preventDefault();const n=+head.value,b=+buy.value,s=+sell.value,f=+feed.value;const cost=n*(b+f),income=n*s;result.textContent="Жалпы шығын: "+cost.toLocaleString("ru-RU")+" ₸ · Түсім: "+income.toLocaleString("ru-RU")+" ₸ · Болжамды нәтиже: "+(income-cost).toLocaleString("ru-RU")+" ₸";});
+  }else if(kind==="milk"){
+    const cows=add("Сауын сиыр саны","Мысалы: 12","number","1");
+    const litres=add("Бір сиырдың тәуліктік сүті (л)","Мысалы: 18");
+    const price=add("Сүт бағасы (₸/л)","Мысалы: 220");
+    const days=add("Есеп кезеңі (күн)","30","number","1");
+    form.addEventListener("submit",e=>{e.preventDefault();const total=+cows.value*+litres.value*+price.value*+days.value;result.textContent="Кезеңдік сүт көлемі: "+(+cows.value*+litres.value*+days.value).toLocaleString("ru-RU")+" л · Болжамды түсім: "+total.toLocaleString("ru-RU")+" ₸";});
+  }else if(kind==="ration"){
+    const qty=add("Бір басқа тәуліктік азық (кг)","Мысалы: 12");
+    const price=add("Азықтың 1 кг бағасы (₸)","Мысалы: 45");
+    const count=add("Мал саны","Мысалы: 15","number","1");
+    form.addEventListener("submit",e=>{e.preventDefault();result.textContent="Тәуліктік азық: "+(+qty.value*+count.value).toFixed(1)+" кг · Тәуліктік құны: "+(+qty.value*+price.value*+count.value).toLocaleString("ru-RU")+" ₸";});
+  }else if(kind==="loan"){
+    const amount=add("Несие сомасы (₸)","Мысалы: 1000000");
+    const months=add("Мерзімі (ай)","12","number","1");
+    const rate=add("Жылдық мөлшерлеме (%)","18");
+    form.addEventListener("submit",e=>{e.preventDefault();const p=+amount.value,r=+rate.value/1200,n=+months.value;if(!n)return;const pay=r? p*r*Math.pow(1+r,n)/(Math.pow(1+r,n)-1):p/n;result.textContent="Айлық төлем: "+pay.toFixed(0)+" ₸ · Жалпы төлем: "+(pay*n).toFixed(0)+" ₸";});
+  }else if(kind==="zakat"){
+    const cattle=add("Ірі қара саны","Бас саны","number","1");
+    const sheep=add("Қой-ешкі саны","Бас саны","number","1");
+    const camels=add("Түйе саны","Бас саны","number","1");
+    form.addEventListener("submit",e=>{e.preventDefault();result.textContent="Енгізілген мал: "+(+cattle.value+ +sheep.value+ +camels.value)+" бас. Зекет міндетін нақтылау үшін діни талаптар мен малдың шарттарын маманнан тексеріңіз.";});
+  }else if(kind==="expenses"){
+    const label=el("input",{placeholder:"Шығын атауы",required:"true"});
+    const amount=add("Сома (₸)","Мысалы: 15000");
+    const date=el("input",{type:"date",value:localDateISO(),required:"true"});
+    form.appendChild(fieldWrap("Шығын атауы",label));form.appendChild(fieldWrap("Күні",date));
+    form.addEventListener("submit",async e=>{e.preventDefault();const row={id:"expense_"+Date.now(),type:"expense",label:label.value.trim(),amount:+amount.value,date:date.value,createdAtMs:Date.now()};state.vetLogs.unshift(row);await persistLocalSnapshot();result.textContent="Шығын сақталды: "+row.label+" — "+row.amount.toLocaleString("ru-RU")+" ₸";});
+  }else if(kind==="prices"){
+    const product=el("input",{placeholder:"Өнім атауы",required:"true"});
+    const price=add("Бағасы (₸)","Мысалы: 2500");
+    form.appendChild(fieldWrap("Өнім",product));
+    form.addEventListener("submit",async e=>{e.preventDefault();state.vetLogs.unshift({id:"price_"+Date.now(),type:"price",product:product.value.trim(),price:+price.value,createdAtMs:Date.now()});await persistLocalSnapshot();result.textContent="Баға жергілікті түрде сақталды.";});
+  }else if(kind==="export"){
+    const headers=["ID","EarTag","Species","Breed","Sex","WeightKg","Group"];
+    const rows=state.animals.map(a=>[a.id,a.earTag,a.species,a.breed,a.sex,a.weightKg,a.group]);
+    downloadSafeCsv("farmer_qaz_report_"+localDateISO()+".csv",headers,rows);
+    result.textContent="Мал есебі CSV файлы ретінде шығарылды.";
+  }
+  if(kind!=="export") form.appendChild(el("button",{type:"submit",class:"btn btn-primary",text:"Есептеу"}));
+  modal.appendChild(form);modal.appendChild(result);overlay.appendChild(modal);document.body.appendChild(overlay);
+  overlay.addEventListener("click",e=>{if(e.target===overlay)overlay.remove();});
+}
+
 // --- PAGE 6: TASKS (P0 #1 completedAtMs Alignment + P1 #7 Proper Assignee Selection) ---
 function renderTasksPage(root) {
   root.appendChild(el("div", { class: "page-head" }, [
@@ -1659,13 +2388,13 @@ function wireEvents() {
 
 // FARMER QAZ Firebase project configuration
 window.__firebase_config = {
-  apiKey: "AIzaSyAt6L086NDd2nFA0DNaulNVD7btofbw28g",
-  authDomain: "farmer-qaz.firebaseapp.com",
-  projectId: "farmer-qaz",
-  storageBucket: "farmer-qaz.firebasestorage.app",
-  messagingSenderId: "827224127592",
-  appId: "1:827224127592:web:79e0da842bdca4425de3dd",
-  measurementId: "G-WLBC2485D5"
+  apiKey: "AIzaSyCQfY_LKSWuKy2nsKBINtduYztSSQaPYcc",
+  authDomain: "farmer-qaz-ba173.firebaseapp.com",
+  projectId: "farmer-qaz-ba173",
+  storageBucket: "farmer-qaz-ba173.firebasestorage.app",
+  messagingSenderId: "379864086922",
+  appId: "1:379864086922:web:0b1badd089d5888b71b073",
+  measurementId: "G-QMRPCNYQZJ"
 };
 
 // --- BOOT ---
@@ -1678,4 +2407,17 @@ if (!isNativeCapacitor && "serviceWorker" in navigator) {
 wireEvents();
 applyStaticI18n();
 updateNetworkBadge();
-initFirebaseIfConfigured();
+
+// TEMPORARY LOCAL-FIRST BUILD:
+// Authentication and Firebase are intentionally paused until all product modules
+// are complete and tested. Keep the auth implementation in the codebase for the
+// final integration phase, but do not initialize Firebase or expose login UI now.
+document.getElementById("authScreen")?.classList.add("hidden");
+document.getElementById("openConfigBtn")?.classList.add("hidden");
+document.getElementById("bannerConfigBtn")?.classList.add("hidden");
+document.getElementById("logoutBtn")?.classList.add("hidden");
+document.getElementById("syncNowBtn")?.classList.add("hidden");
+enterSandboxMode().catch((err) => {
+  console.error("FARMER QAZ local-first startup failed:", err);
+  showToast("Қосымшаны іске қосу қатесі. Қайта ашып көріңіз.");
+});
