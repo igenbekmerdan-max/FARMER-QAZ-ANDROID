@@ -61,6 +61,19 @@ service cloud.firestore {
         allow delete: if isOwner(farmId);
       }
 
+      // Personal equipment garage: each active member can access only their own records.
+      match /equipment/{equipmentId} {
+        allow read: if isActiveMember(farmId)
+          && resource.data.ownerUid == request.auth.uid;
+        allow create: if isActiveMember(farmId)
+          && request.resource.data.ownerUid == request.auth.uid;
+        allow update: if isActiveMember(farmId)
+          && resource.data.ownerUid == request.auth.uid
+          && request.resource.data.ownerUid == resource.data.ownerUid;
+        allow delete: if isActiveMember(farmId)
+          && resource.data.ownerUid == request.auth.uid;
+      }
+
       // Veterinary logs:
       // - Owner & Vet can write treatments and alerts (group treatments should use recordVetTreatment Cloud Function)
       // - Shepherd can ONLY create emergency_alert entries
