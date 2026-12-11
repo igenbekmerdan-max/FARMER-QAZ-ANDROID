@@ -155,6 +155,17 @@ runTest("P1-12: Login handler shows loading state and translates auth errors; se
   assert.ok(appText.includes("catch (err) {\n          resetSessionState();\n          showAuthScreen();\n          showToast(authErrorMessage(err, true));"), "Auth state session load errors must be handled");
 });
 
+// 13. Equipment garage: personal ownership and offline-first UI
+runTest("P2-13: Personal equipment garage is owner-scoped and offline-first", () => {
+  assert.ok(appText.includes('id: "equipment"'), "Equipment navigation item must exist");
+  assert.ok(appText.includes("function renderEquipmentPage"), "Equipment page must render");
+  assert.ok(appText.includes('enqueueOutbox("equipment"'), "Equipment changes must sync through the outbox");
+  assert.ok(appText.includes('where("ownerUid", "==", fbUser.uid)'), "Cloud equipment query must be scoped to current user");
+  assert.ok(appText.includes("state.equipment = snap.equipment || []"), "Equipment must restore from offline cache");
+  assert.ok(rulesText.includes("match /equipment/{equipmentId}"), "Firestore must define equipment rules");
+  assert.ok(rulesText.includes("resource.data.ownerUid == request.auth.uid"), "Firestore rules must enforce per-user ownership");
+});
+
 // Print report
 const passed = results.filter((r) => r.status === "PASS").length;
 const failed = results.filter((r) => r.status === "FAIL").length;
