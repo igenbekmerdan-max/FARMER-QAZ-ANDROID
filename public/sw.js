@@ -1,4 +1,4 @@
-const CACHE_NAME = 'farmer-qaz-shell-v2.1.2';
+const CACHE_NAME = 'farmer-qaz-shell-v2.1.3';
 const BASE_URL = new URL('./', self.registration.scope);
 const SHELL_ASSETS = ['index.html', 'styles.css', 'app.js', 'manifest.json']
   .map((path) => new URL(path, BASE_URL).href);
