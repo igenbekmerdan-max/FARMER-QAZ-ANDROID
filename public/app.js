@@ -41,6 +41,7 @@ const I18N = {
     saveBtn: "Сақтау",
     conflictTitle: "Синхрондау қақтығыстарын шешу",
     nav_dashboard: "Басты бет",
+    nav_equipment: "Техника",
     nav_livestock: "Мал базасы (8 түр)",
     nav_ai: "AI мал тіркеу",
     nav_scanner: "Сырға сканері",
@@ -100,6 +101,7 @@ const I18N = {
     saveBtn: "Сохранить",
     conflictTitle: "Разрешение конфликтов синхронизации",
     nav_dashboard: "Главная",
+    nav_equipment: "Техника",
     nav_livestock: "База животных (8 видов)",
     nav_ai: "AI-регистрация",
     nav_scanner: "Сканер бирок",
@@ -145,6 +147,7 @@ let state = {
   roles: [],
   memberStatus: "active",
   animals: [],
+  equipment: [],
   animalsCursor: null,
   vetLogs: [],
   tasks: [],
@@ -162,6 +165,7 @@ function resetSessionState() {
   state.roles = [];
   state.memberStatus = "pending";
   state.animals = [];
+  state.equipment = [];
   state.animalsCursor = null;
   state.vetLogs = [];
   state.tasks = [];
@@ -347,6 +351,7 @@ async function persistLocalSnapshot() {
     uid: state.user.uid,
     farmId: state.farm.id,
     animals: state.animals,
+    equipment: state.equipment,
     vetLogs: state.vetLogs,
     tasks: state.tasks,
     members: state.members,
@@ -358,6 +363,7 @@ async function restoreLocalSnapshot(uid, farmId) {
   const snap = await idbGet("cache", `cache_${uid}_${farmId}`);
   if (snap) {
     state.animals = snap.animals || [];
+    state.equipment = snap.equipment || [];
     state.vetLogs = snap.vetLogs || [];
     state.tasks = snap.tasks || [];
     state.members = snap.members || [];
@@ -548,7 +554,7 @@ async function initFirebaseIfConfigured() {
 }
 
 async function loadCloudUserSession(fbUser) {
-  const { doc, getDoc, collection, query, orderBy, limit, getDocs } = state.fb;
+  const { doc, getDoc, collection, query, orderBy, limit, getDocs, where } = state.fb;
   state.user = { uid: fbUser.uid, email: fbUser.email, name: fbUser.displayName || fbUser.email };
 
   const userSnap = await getDoc(doc(state.fb.db, `users/${fbUser.uid}`));
@@ -579,10 +585,11 @@ async function loadCloudUserSession(fbUser) {
     const serverAnimals = aSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
     state.animalsCursor = aSnap.docs[aSnap.docs.length - 1] || null;
 
-    const [vSnap, tSnap, mSnap] = await Promise.all([
+    const [vSnap, tSnap, mSnap, eSnap] = await Promise.all([
       getDocs(query(collection(state.fb.db, `farms/${farmId}/vetLogs`), orderBy("createdAtMs", "desc"), limit(30))),
       getDocs(query(collection(state.fb.db, `farms/${farmId}/tasks`), orderBy("createdAtMs", "desc"), limit(30))),
-      getDocs(collection(state.fb.db, `farms/${farmId}/members`))
+      getDocs(collection(state.fb.db, `farms/${farmId}/members`)),
+      getDocs(query(collection(state.fb.db, `farms/${farmId}/equipment`), where("ownerUid", "==", fbUser.uid)))
     ]);
     const serverVetLogs = vSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
     const serverTasks = tSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -591,6 +598,8 @@ async function loadCloudUserSession(fbUser) {
     state.animals = mergeServerWithPendingOutbox("animals", serverAnimals, pendingOps);
     state.vetLogs = mergeServerWithPendingOutbox("vetLogs", serverVetLogs, pendingOps);
     state.tasks = mergeServerWithPendingOutbox("tasks", serverTasks, pendingOps);
+    const serverEquipment = eSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    state.equipment = mergeServerWithPendingOutbox("equipment", serverEquipment, pendingOps).filter((x) => x.ownerUid === fbUser.uid);
     state.members = mSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
     await persistLocalSnapshot();
   }
@@ -647,6 +656,7 @@ function renderNav() {
   nav.innerHTML = "";
   const items = [
     { id: "dashboard", icon: "▦", roles: ["owner", "shepherd", "vet", "worker"] },
+    { id: "equipment", icon: "🚜", roles: ["owner", "shepherd", "vet", "worker"] },
     { id: "livestock", icon: "🐄", roles: ["owner", "shepherd", "vet"] },
     { id: "ai", icon: "✧", roles: ["owner", "shepherd", "vet"] },
     { id: "scanner", icon: "⛨", roles: ["owner", "shepherd", "vet"] },
@@ -679,6 +689,7 @@ function goToPage(pageId) {
     return;
   }
   if (pageId === "dashboard") renderDashboard(root);
+  else if (pageId === "equipment") renderEquipmentPage(root);
   else if (pageId === "livestock") renderLivestock(root);
   else if (pageId === "ai") renderAiPage(root);
   else if (pageId === "scanner") renderScannerPage(root);
@@ -687,6 +698,149 @@ function goToPage(pageId) {
   else if (pageId === "staff") renderStaffPage(root);
   else if (pageId === "reports") renderReportsPage(root);
 }
+
+
+// --- EQUIPMENT GARAGE: private per-user equipment, offline-first ---
+const EQUIPMENT_TYPES = [
+  ["tractor", "Трактор"], ["snowmobile", "Снегоход"], ["atv", "Квадроцикл"],
+  ["motorcycle", "Мотоцикл"], ["car", "Автокөлік"], ["truck", "Жүк көлігі"],
+  ["combine", "Комбайн"], ["minitractor", "Мини-трактор"], ["motoblock", "Мотоблок"],
+  ["mower", "Шөп шабатын техника"], ["generator", "Генератор"],
+  ["pump", "Сорғы / қозғалтқыш"], ["trailer", "Тіркеме"], ["other", "Басқа техника"]
+];
+const EQUIPMENT_TYPE_LABELS = Object.fromEntries(EQUIPMENT_TYPES);
+function equipmentMeterLabel(item) { return item.meterType === "hours" ? "мото-сағат" : "км"; }
+function equipmentDueText(item) {
+  const unit = equipmentMeterLabel(item);
+  if (!Number.isFinite(Number(item.oilInterval)) || Number(item.oilInterval) <= 0 || !Number.isFinite(Number(item.lastOilMeter))) {
+    return "Нақты мерзім белгіленбеген. Өндіруші нұсқаулығын тексеріңіз.";
+  }
+  const due = Number(item.lastOilMeter) + Number(item.oilInterval);
+  const left = due - Number(item.currentMeter || 0);
+  return left <= 0 ? "Май ауыстыру мерзімі келді (" + Math.abs(left) + " " + unit + " асып кетті)" :
+    "Келесі май ауыстыру: " + due + " " + unit + " · Қалды: " + left + " " + unit;
+}
+function renderEquipmentPage(root) {
+  const own = state.equipment.filter((x) => x.ownerUid === state.user.uid);
+  root.appendChild(el("div", { class: "page-head" }, [
+    el("div", {}, [el("h2", { text: "Менің техникам" }), el("span", { class: "muted", text: "Жеке гараж · деректер тек сіздің аккаунтыңызға тиесілі" })]),
+    el("button", { class: "btn btn-primary", text: "+ Техника қосу", onClick: openEquipmentForm })
+  ]));
+  root.appendChild(el("div", { class: "cards-4" }, [
+    statCard("🚜", "Техника саны", String(own.length)),
+    statCard("⏱", "Май ауыстыру мерзімі келген", String(own.filter(x => x.oilInterval && Number(x.lastOilMeter) + Number(x.oilInterval) <= Number(x.currentMeter || 0)).length))
+  ]));
+  const panel = el("div", { class: "panel" });
+  if (!own.length) panel.appendChild(el("div", { class: "card" }, [
+    el("div", { text: "Әзірге техника қосылмаған." }),
+    el("p", { class: "muted", text: "Трактор, снегоход, квадроцикл, комбайн немесе басқа техникаңызды тіркеңіз." })
+  ]));
+  for (const item of own.sort((a,b) => (b.createdAtMs || 0) - (a.createdAtMs || 0))) {
+    const due = equipmentDueText(item);
+    panel.appendChild(el("div", { class: "card", style: "margin-bottom:12px" }, [
+      el("div", { style: "display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start" }, [
+        el("div", {}, [
+          el("strong", { text: (EQUIPMENT_TYPE_LABELS[item.type] || "Техника") + " · " + ([item.make,item.model].filter(Boolean).join(" ") || item.name || "Модель көрсетілмеген") }),
+          el("div", { class: "muted", text: (item.year || "Жылы белгісіз") + " · " + (item.engineVolume ? item.engineVolume + (item.engineUnit || " см³") : "Қозғалтқыш көлемі белгісіз") + " · " + (item.engineType || "Қозғалтқыш түрі белгісіз") })
+        ]),
+        el("span", { class: item._syncStatus === "queued" ? "badge badge-amber" : "badge badge-green", text: item._syncStatus === "queued" ? "Синхрондау кезегінде" : (state.mode === "cloud" ? "Синхрондалды" : "Офлайн сақталды") })
+      ]),
+      el("div", { class: "muted", style: "margin-top:8px" }, "Ағымдағы көрсеткіш: " + (item.currentMeter || 0) + " " + equipmentMeterLabel(item)),
+      el("div", { style: "margin-top:8px" }, [el("span", { class: due.startsWith("Май ауыстыру мерзімі келді") ? "badge badge-red" : "badge badge-blue", text: due })]),
+      el("div", { class: "toolbar", style: "margin-top:12px;margin-bottom:0" }, [
+        el("button", { class: "btn btn-soft", text: "Көрсеткішті жаңарту", onClick: () => updateEquipmentMeter(item) }),
+        el("button", { class: "btn btn-secondary", text: "Май ауыстырылды", onClick: () => openEquipmentServiceForm(item) })
+      ])
+    ]));
+  }
+  root.appendChild(panel);
+  root.appendChild(el("p", { class: "muted", style: "font-size:11px" },
+    "Ескерту: қозғалтқыш көлемі жалғыз өзі май ауыстыру интервалын анықтамайды. Нақты модель нұсқаулығы расталғанда ғана ресми интервал көрсетіледі; әзірге интервалды нұсқаулықтан енгізуге болады."));
+}
+function openEquipmentForm() {
+  document.getElementById("dynamicModalTitle").textContent = "Жаңа техника қосу";
+  const body = document.getElementById("dynamicModalBody"); body.innerHTML = "";
+  const form = el("form", { class: "form-grid" });
+  const type = el("select", { required: "true" }, [el("option", { value: "", text: "Техника түрін таңдаңыз" }), ...EQUIPMENT_TYPES.map(([v,l]) => el("option", { value:v, text:l }))]);
+  const make = el("input", { placeholder: "Мысалы: МТЗ, Toyota, HAMER" });
+  const model = el("input", { placeholder: "Моделі" });
+  const year = el("input", { type:"number", min:"1950", max:String(new Date().getFullYear()+1), placeholder:"Шыққан жылы" });
+  const engineVolume = el("input", { type:"number", min:"0", step:"0.01", placeholder:"Мысалы: 200 (см³) немесе 3.0 (л)" });
+  const engineUnit = el("select", {}, [el("option",{value:"см³",text:"см³"}),el("option",{value:"л",text:"литр"})]);
+  const engineType = el("select", {}, [el("option",{value:"Бензин",text:"Бензин"}),el("option",{value:"Дизель",text:"Дизель"}),el("option",{value:"Электр",text:"Электр"}),el("option",{value:"Басқа",text:"Басқа"})]);
+  const meterType = el("select", {}, [el("option",{value:"km",text:"Километр (км)"}),el("option",{value:"hours",text:"Мото-сағат"})]);
+  const currentMeter = el("input", { type:"number", min:"0", step:"0.1", value:"0", placeholder:"Қазіргі көрсеткіш" });
+  const oilInterval = el("input", { type:"number", min:"1", step:"1", placeholder:"Нұсқаулықтағы интервал (км/сағат)" });
+  const lastOilMeter = el("input", { type:"number", min:"0", step:"1", placeholder:"Соңғы май ауыстырған көрсеткіш" });
+  form.append(
+    fieldWrap("Техника түрі *",type,true), fieldWrap("Маркасы",make), fieldWrap("Моделі",model),
+    fieldWrap("Шыққан жылы",year), fieldWrap("Қозғалтқыш көлемі",engineVolume),
+    fieldWrap("Өлшем бірлігі",engineUnit), fieldWrap("Қозғалтқыш түрі",engineType),
+    fieldWrap("Есептегіш түрі",meterType), fieldWrap("Қазіргі көрсеткіш",currentMeter),
+    fieldWrap("Май ауыстыру интервалы (нұсқаулықтан)",oilInterval),
+    fieldWrap("Соңғы май ауыстырған көрсеткіш",lastOilMeter),
+    el("div",{class:"field full muted",style:"font-size:11px"}, "Интервалды тек өндіруші нұсқаулығынан енгізіңіз. Белгісіз болса бос қалдырыңыз — жүйе ойдан сан ұсынбайды."),
+    el("div",{class:"field full",style:"display:flex;justify-content:flex-end;gap:8px"},[
+      el("button",{type:"button",class:"btn btn-secondary",text:"Болдырмау",onClick:()=>closeModal("dynamicModal")}),
+      el("button",{type:"submit",class:"btn btn-primary",text:"Сақтау"})
+    ])
+  );
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const item = {
+      id:"eq_" + Date.now() + "_" + Math.random().toString(36).slice(2,7), ownerUid:state.user.uid,
+      type:type.value, make:make.value.trim(), model:model.value.trim(),
+      year:year.value ? Number(year.value) : null, engineVolume:engineVolume.value ? Number(engineVolume.value) : null,
+      engineUnit:engineUnit.value, engineType:engineType.value, meterType:meterType.value,
+      currentMeter:currentMeter.value ? Number(currentMeter.value) : 0,
+      oilInterval:oilInterval.value ? Number(oilInterval.value) : null,
+      lastOilMeter:lastOilMeter.value ? Number(lastOilMeter.value) : null,
+      maintenance:[], createdAtMs:Date.now(), updatedAtMs:Date.now(), _syncStatus:"local"
+    };
+    if (!item.type) { showToast("Техника түрін таңдаңыз."); return; }
+    if (item.oilInterval && item.lastOilMeter === null) { showToast("Соңғы май ауыстырған көрсеткішін енгізіңіз немесе интервалды бос қалдырыңыз."); return; }
+    state.equipment.unshift(item);
+    await persistLocalSnapshot();
+    if (state.mode === "cloud") { item._syncStatus = "queued"; await enqueueOutbox("equipment", item.id, item); }
+    closeModal("dynamicModal"); showToast("Техника сақталды."); goToPage("equipment");
+  });
+  openModal("dynamicModal");
+}
+async function updateEquipmentMeter(item) {
+  const raw = prompt("Қазіргі көрсеткіш (" + equipmentMeterLabel(item) + "):", String(item.currentMeter || 0));
+  if (raw === null) return;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < Number(item.currentMeter || 0)) { showToast("Көрсеткіш бұрынғысынан кем болмауы керек."); return; }
+  item.currentMeter = n; item.updatedAtMs = Date.now(); await saveEquipmentItem(item);
+}
+function openEquipmentServiceForm(item) {
+  document.getElementById("dynamicModalTitle").textContent = "Май ауыстыруды тіркеу";
+  const body = document.getElementById("dynamicModalBody"); body.innerHTML = "";
+  const form = el("form", { class:"form-grid" });
+  const meter = el("input", { type:"number", min:"0", step:"0.1", value:String(item.currentMeter || 0), required:"true" });
+  const note = el("input", { placeholder:"Май атауы / ескерту (міндетті емес)" });
+  form.append(fieldWrap("Ауыстырған кездегі көрсеткіш (" + equipmentMeterLabel(item) + ") *",meter,true),fieldWrap("Ескерту",note,true),
+    el("div",{class:"field full",style:"display:flex;justify-content:flex-end;gap:8px"},[
+      el("button",{type:"button",class:"btn btn-secondary",text:"Болдырмау",onClick:()=>closeModal("dynamicModal")}),
+      el("button",{type:"submit",class:"btn btn-primary",text:"Тіркеу"})
+    ]));
+  form.addEventListener("submit",async(e)=>{
+    e.preventDefault(); const n=Number(meter.value);
+    if(!Number.isFinite(n)||n<0||n>Number(item.currentMeter||0)){showToast("Көрсеткішті тексеріңіз.");return;}
+    item.lastOilMeter=n; item.maintenance=item.maintenance||[];
+    item.maintenance.unshift({type:"engine_oil",meter:n,note:note.value.trim(),performedAt:new Date().toISOString()});
+    item.updatedAtMs=Date.now(); await saveEquipmentItem(item);
+    closeModal("dynamicModal"); showToast("Май ауыстыру тіркелді.");
+  });
+  openModal("dynamicModal");
+}
+async function saveEquipmentItem(item) {
+  item._syncStatus = state.mode === "cloud" ? "queued" : "local";
+  await persistLocalSnapshot();
+  if(state.mode === "cloud") await enqueueOutbox("equipment",item.id,item);
+  goToPage("equipment");
+}
+
 
 // --- PAGE 1: DASHBOARD ---
 function renderDashboard(root) {
