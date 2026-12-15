@@ -1891,14 +1891,29 @@ function wireEvents() {
     document.getElementById("sidebar").classList.toggle("open");
   });
 
-  document.getElementById("tabLoginBtn").addEventListener("click", () => {
-    document.getElementById("loginForm").classList.remove("hidden");
-    document.getElementById("registerForm").classList.add("hidden");
-  });
-  document.getElementById("tabRegBtn").addEventListener("click", () => {
-    document.getElementById("loginForm").classList.add("hidden");
-    document.getElementById("registerForm").classList.remove("hidden");
-  });
+  const setAuthMode = (mode) => {
+    const isRegister = mode === "register";
+    const loginForm = document.getElementById("loginForm");
+    const registerForm = document.getElementById("registerForm");
+    const loginTab = document.getElementById("tabLoginBtn");
+    const registerTab = document.getElementById("tabRegBtn");
+
+    loginForm.classList.toggle("hidden", isRegister);
+    registerForm.classList.toggle("hidden", !isRegister);
+
+    loginTab.classList.toggle("btn-primary", !isRegister);
+    loginTab.classList.toggle("btn-secondary", isRegister);
+    registerTab.classList.toggle("btn-primary", isRegister);
+    registerTab.classList.toggle("btn-secondary", !isRegister);
+    loginTab.setAttribute("aria-selected", String(!isRegister));
+    registerTab.setAttribute("aria-selected", String(isRegister));
+  };
+
+  // Always start in login mode and keep the highlighted tab synchronized with
+  // the form that is actually visible.
+  setAuthMode("login");
+  document.getElementById("tabLoginBtn").addEventListener("click", () => setAuthMode("login"));
+  document.getElementById("tabRegBtn").addEventListener("click", () => setAuthMode("register"));
   document.getElementById("regMode").addEventListener("change", (e) => {
     const isJoin = e.target.value === "join_farm";
     document.getElementById("createFarmFields").classList.toggle("hidden", isJoin);
