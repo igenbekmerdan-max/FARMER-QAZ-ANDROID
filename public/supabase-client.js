@@ -85,7 +85,8 @@ export async function createOwner({ farmId, fullName, phone = null, village = nu
       full_name: fullName.trim(),
       phone,
       village,
-      notes
+      notes,
+      group_name: groupName
     })
     .select()
     .single();
@@ -105,15 +106,30 @@ export async function listOwners(farmId) {
 
 export async function createAnimal({
   farmId, ownerId, tagNumber = null, species, sex = "unknown",
-  breed = null, color = null, birthDate = null, weightKg = null, notes = null
+  breed = null, color = null, birthDate = null, weightKg = null, notes = null, groupName = null
 }) {
   const user = await requireUser();
+  let resolvedOwnerId = ownerId;
+  if (!resolvedOwnerId) {
+    const { data: owners, error: ownerLookupError } = await supabase
+      .from("owners").select("id").eq("farm_id", farmId).order("created_at", { ascending: true }).limit(1);
+    if (ownerLookupError) throw ownerLookupError;
+    resolvedOwnerId = owners?.[0]?.id || null;
+    if (!resolvedOwnerId) {
+      const { data: owner, error: ownerCreateError } = await supabase
+        .from("owners")
+        .insert({ farm_id:farmId, user_id:user.id, full_name:user.user_metadata?.full_name || "Шаруашылық иесі" })
+        .select("id").single();
+      if (ownerCreateError) throw ownerCreateError;
+      resolvedOwnerId = owner.id;
+    }
+  }
   const { data, error } = await supabase
     .from("animals")
     .insert({
       farm_id: farmId,
       user_id: user.id,
-      owner_id: ownerId,
+      owner_id: resolvedOwnerId,
       tag_number: tagNumber,
       species,
       sex,
@@ -246,6 +262,68 @@ export async function listAnimalHealthRecords(farmId, animalId) {
     vaccinations: vaccinations.data || [],
     treatments: treatments.data || []
   };
+}
+
+
+export async function createTreatment({ farmId, animalId, medicine, dosage, batchNumber, expiryDate, vetName, meatDays = 0, milkDays = 0, notes = null, diagnosis = null, treatedOn = new Date().toISOString().slice(0,10) }) {
+  const user = await requireUser();
+  const meatUntil = Number(meatDays) > 0 ? new Date(Date.now() + Number(meatDays) * 86400000).toISOString().slice(0,10) : null;
+  const milkUntil = Number(milkDays) > 0 ? new Date(Date.now() + Number(milkDays) * 86400000).toISOString().slice(0,10) : null;
+  const { data, error } = await supabase.from("treatments").insert({
+    farm_id:farmId, user_id:user.id, animal_id:animalId, diagnosis, medicine:medicine.trim(),
+    dosage:dosage.trim(), treated_on:treatedOn, notes, batch_number:batchNumber.trim(),
+    expiry_date:expiryDate, vet_name:vetName.trim(), withdrawal_meat_until:meatUntil,
+    withdrawal_milk_until:milkUntil
+  }).select().single();
+  if (error) throw error;
+  const { error: animalError } = await supabase.from("animals").update({
+    withdrawal_meat_until:meatUntil, withdrawal_milk_until:milkUntil, updated_at:new Date().toISOString()
+  }).eq("id",animalId).eq("farm_id",farmId);
+  if (animalError) throw animalError;
+  return data;
+}
+
+export async function recordGroupTreatment({ farmId, groupName, medicine, dosage, batchNumber, expiryDate, vetName, meatDays = 0, milkDays = 0, notes = null }) {
+  const { data, error } = await supabase.rpc("record_group_treatment", {
+    _farm_id:farmId, _group_name:groupName.trim(), _medicine:medicine.trim(),
+    _dosage:dosage.trim(), _batch_number:batchNumber.trim(), _expiry_date:expiryDate,
+    _vet_name:vetName.trim(), _meat_days:Number(meatDays) || 0, _milk_days:Number(milkDays) || 0,
+    _notes:notes
+  });
+  if (error) throw error;
+  return Number(data) || 0;
+}
+
+export async function createVaccination({ farmId, animalId, vaccineName, administeredOn = new Date().toISOString().slice(0,10), nextDueOn = null, batchNumber = null, expiryDate = null, administeredBy = null, notes = null }) {
+  const user = await requireUser();
+  const { data, error } = await supabase.from("vaccinations").insert({
+    farm_id:farmId, user_id:user.id, animal_id:animalId, vaccine_name:vaccineName.trim(),
+    administered_on:administeredOn, next_due_on:nextDueOn, batch_number:batchNumber,
+    expiry_date:expiryDate, administered_by:administeredBy, notes
+  }).select().single();
+  if (error) throw error;
+  return data;
+}
+
+export async function createVetEmergencyAlert({ farmId, animalId = null, symptoms, severity = "high" }) {
+  const user = await requireUser();
+  const { data, error } = await supabase.from("vet_emergency_alerts").insert({
+    farm_id:farmId, animal_id:animalId, user_id:user.id, symptoms:symptoms.trim(), severity
+  }).select().single();
+  if (error) throw error;
+  return data;
+}
+
+export async function listFarmVetData(farmId) {
+  const [treatments, vaccinations, alerts] = await Promise.all([
+    supabase.from("treatments").select("*, animals(tag_number, group_name)").eq("farm_id",farmId).order("treated_on",{ascending:false}).limit(200),
+    supabase.from("vaccinations").select("*, animals(tag_number, group_name)").eq("farm_id",farmId).order("administered_on",{ascending:false}).limit(200),
+    supabase.from("vet_emergency_alerts").select("*, animals(tag_number, group_name)").eq("farm_id",farmId).order("created_at",{ascending:false}).limit(100)
+  ]);
+  if (treatments.error) throw treatments.error;
+  if (vaccinations.error) throw vaccinations.error;
+  if (alerts.error) throw alerts.error;
+  return { treatments:treatments.data || [], vaccinations:vaccinations.data || [], alerts:alerts.data || [] };
 }
 
 export async function listTasks(farmId) {
