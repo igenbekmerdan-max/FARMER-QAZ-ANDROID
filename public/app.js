@@ -1474,7 +1474,7 @@ function renderEquipmentPage(root) {
           if(record.service_type==="oil_change"){item.last_oil_change_meter=record.meter_value;item.last_oil_change_date=record.service_date;if(record.next_service_meter>record.meter_value)item.oil_interval_value=record.next_service_meter-record.meter_value;}
           item.current_meter=Math.max(Number(item.current_meter)||0,record.meter_value);
         }else{
-          if(record.service_type==="oil_change"){item.last_oil_change_meter=record.meter_value;item.last_oil_change_date=record.service_date;}
+          if(record.service_type==="oil_change"){item.last_oil_change_meter=record.meter_value;item.last_oil_change_date=record.service_date;if(record.next_service_meter>record.meter_value)item.oil_interval_value=record.next_service_meter-record.meter_value;}
           item.current_meter=Math.max(Number(item.current_meter)||0,record.meter_value);
         }
         state.equipmentServiceRecords.unshift(record);await persistLocalSnapshot();showToast("Қызмет көрсету тарихы сақталды.");goToPage("equipment");
