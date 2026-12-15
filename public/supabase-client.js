@@ -137,7 +137,8 @@ export async function createAnimal({
       color,
       birth_date: birthDate,
       weight_kg: weightKg,
-      notes
+      notes,
+      group_name: groupName
     })
     .select()
     .single();
