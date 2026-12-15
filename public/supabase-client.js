@@ -41,8 +41,9 @@ export async function signUp({ phone, password, fullName, farmName = null }) {
   });
 }
 
-export async function signIn({ phone, password }) {
-  return supabase.auth.signInWithPassword({ phone: phone.trim(), password });
+export async function signIn({ phone, email, password }) {
+  const identifier = email ? { email: email.trim().toLowerCase() } : { phone: phone.trim() };
+  return supabase.auth.signInWithPassword({ ...identifier, password });
 }
 
 export async function verifyPhoneOtp({ phone, token }) {
