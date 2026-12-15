@@ -31,8 +31,8 @@
 
       <form id="loginForm" class="form-grid">
         <div class="field full">
-          <label data-i18n="emailLabel">Электрондық пошта</label>
-          <input id="loginEmail" type="email" required placeholder="farmer@example.kz">
+          <label data-i18n="phoneLabel">Телефон нөмірі</label>
+          <input id="loginPhone" type="tel" inputmode="tel" autocomplete="tel" required placeholder="+7 7XX XXX XX XX">
         </div>
         <div class="field full">
           <label data-i18n="passLabel">Құпиясөз</label>
@@ -49,8 +49,8 @@
           <input id="regName" type="text" required placeholder="Мердан Әлімов">
         </div>
         <div class="field full">
-          <label data-i18n="emailLabel">Электрондық пошта</label>
-          <input id="regEmail" type="email" required placeholder="farmer@example.kz">
+          <label data-i18n="phoneLabel">Телефон нөмірі</label>
+          <input id="regPhone" type="tel" inputmode="tel" autocomplete="tel" required placeholder="+7 7XX XXX XX XX">
         </div>
         <div class="field full">
           <label data-i18n="passLabel">Құпиясөз (кемінде 8 таңба)</label>
@@ -74,6 +74,11 @@
         <div class="field full">
           <button type="submit" class="btn btn-primary" data-i18n="registerBtn">Тіркелу</button>
         </div>
+      </form>
+
+      <form id="phoneOtpForm" class="form-grid hidden">
+        <div class="field full"><label data-i18n="otpLabel">SMS растау коды</label><input id="phoneOtpCode" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" minlength="6" maxlength="6" required placeholder="123456"></div>
+        <div class="field full"><button type="submit" class="btn btn-primary" data-i18n="verifyPhoneBtn">Нөмірді растау</button></div>
       </form>
 
       <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
