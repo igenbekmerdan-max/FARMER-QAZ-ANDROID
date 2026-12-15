@@ -188,6 +188,16 @@ test("Equipment meter readings can be updated separately from service history", 
 });
 
 
+test("GPS map page is available to all farm roles and displays a live OpenStreetMap map", () => {
+  assert.match(app, /id: "map", icon: "📍", roles: \["owner", "vet", "shepherd", "worker"\]/);
+  assert.match(app, /pageId === "map"\) renderGpsMapPage/);
+  assert.match(app, /https:\/\/\{s\}\.tile\.openstreetmap\.org/);
+  assert.match(app, /navigator\.geolocation\.getCurrentPosition/);
+  assert.match(app, /navigator\.geolocation\.watchPosition/);
+  assert.match(app, /setLatLng\(point\)/);
+  assert.match(app, /stopMapLocationWatch/);
+});
+
 test("Equipment oil-change records update the configured interval and can store calendar reminders", () => {
   assert.match(app, /item\.oil_interval_value=record\.next_service_meter-record\.meter_value/);
   assert.match(app, /latestService\?\.next_service_date/);
