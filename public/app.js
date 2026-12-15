@@ -1191,7 +1191,7 @@ async function renderMedicinesPage(root) {
     ])
   ]));
   root.appendChild(el("div", { class:"banner banner-info", text:"Доза мен қолдану тәртібі тек нақты өндіруші, концентрация және дәрілік түрге арналған ресми нұсқаулықтан көрсетіледі. Расталмаған мәлімет бойынша ем тағайындауға болмайды." }));
-  root.appendChild(el("div", { class:"muted", text:"Дереккөз: ҚР мемлекеттік ветеринариялық препараттар реестрінің ашық деректері, Galen (CC BY 4.0). Реестрде доза мен ет/сүт каренциясы жарияланбаған жағдайда олар бос көрсетіледі." }));
+  root.appendChild(el("div", { class:"muted", text:"Дереккөз: ҚР мемлекеттік ветеринариялық препараттар реестрінің ашық деректері, Galen (CC BY 4.0). Алғаш жүктелген каталог құрылғыда сақталады және интернет болмағанда соңғы сақталған нұсқасы ізделеді. Реестрде доза мен ет/сүт каренциясы жарияланбаған жағдайда олар бос көрсетіледі." }));
   const panel=el("section",{class:"panel"});
   const form=el("form",{class:"form-grid"});
   const query=el("input",{type:"search",placeholder:"Мысалы: Ивермектин, антибиотик, кенеге қарсы...",autocomplete:"off"});
@@ -1252,7 +1252,6 @@ async function renderMedicinesPage(root) {
     detail.classList.add("hidden");
     submit.disabled=true;submit.textContent="Іздеу...";
     try{
-      if(state.mode!=="cloud") throw new Error("Дәрілердің ортақ анықтамалығын іздеу үшін интернетке қосылып, аккаунтқа кіріңіз.");
       const rows=await sbSearchVeterinaryMedicines({query:query.value,registrationStatus:status.value||null});
       if(!rows.length){results.appendChild(el("div",{class:"empty-state",text:"Сәйкес препарат табылмады. Атауын немесе әсер етуші затын басқаша жазып көріңіз. Базаға тек ресми дереккөзбен расталған карточкалар енгізіледі."}));return;}
       rows.forEach(m=>{
