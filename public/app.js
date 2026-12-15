@@ -51,6 +51,8 @@ const I18N = {
     nav_reports: "Есептер & CSV",
     nav_medicines: "Дәрілер анықтамалығы",
     nav_equipment: "Техника",
+    nav_map: "GPS-карта",
+    nav_map: "GPS карта",
     addAnimal: "Мал қосу",
     species_cattle: "Ірі қара",
     species_sheep: "Қой",
@@ -163,6 +165,10 @@ let state = {
 };
 
 let outboxRetryTimer = null;
+let mapWatchId = null;
+let liveMapInstance = null;
+let liveMapMarker = null;
+let liveMapAccuracy = null;
 
 function resetSessionState() {
   state.user = null;
@@ -590,6 +596,7 @@ function renderNav() {
     { id: "vet", icon: "🩺", roles: ["owner", "vet", "shepherd"] },
     { id: "medicines", icon: "💊", roles: ["owner", "vet", "shepherd", "worker"] },
     { id: "equipment", icon: "🛠️", roles: ["owner", "vet", "shepherd", "worker"] },
+    { id: "map", icon: "📍", roles: ["owner", "vet", "shepherd", "worker"] },
     { id: "tasks", icon: "☑", roles: ["owner", "shepherd", "worker"] },
     { id: "staff", icon: "♙", roles: ["owner"] },
     { id: "reports", icon: "▥", roles: ["owner"] }
@@ -608,6 +615,7 @@ function renderNav() {
 }
 
 function goToPage(pageId) {
+  if (state.page === "map" && pageId !== "map") stopMapLocationWatch();
   state.page = pageId;
   document.getElementById("pageCrumb").textContent = t(`nav_${pageId}`);
   renderNav();
@@ -624,6 +632,7 @@ function goToPage(pageId) {
   else if (pageId === "vet") renderVetPage(root);
   else if (pageId === "medicines") renderMedicinesPage(root);
   else if (pageId === "equipment") renderEquipmentPage(root);
+  else if (pageId === "map") renderGpsMapPage(root);
   else if (pageId === "tasks") renderTasksPage(root);
   else if (pageId === "staff") renderStaffPage(root);
   else if (pageId === "reports") renderReportsPage(root);
@@ -1283,6 +1292,99 @@ async function renderMedicinesPage(root) {
   form.addEventListener("submit",e=>{e.preventDefault();search();});
   status.addEventListener("change",search);
   await search();
+}
+
+
+let leafletLoaderPromise = null;
+function loadLeaflet() {
+  if (window.L) return Promise.resolve(window.L);
+  if (leafletLoaderPromise) return leafletLoaderPromise;
+  leafletLoaderPromise = new Promise((resolve, reject) => {
+    if (!document.querySelector('link[data-fq-leaflet]')) {
+      const link = document.createElement("link");
+      link.rel = "stylesheet";
+      link.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
+      link.dataset.fqLeaflet = "1";
+      document.head.appendChild(link);
+    }
+    const script = document.createElement("script");
+    script.src = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
+    script.async = true;
+    script.onload = () => resolve(window.L);
+    script.onerror = () => reject(new Error("Карта кітапханасын жүктеу мүмкін болмады. Интернетті тексеріңіз."));
+    document.head.appendChild(script);
+  });
+  return leafletLoaderPromise;
+}
+
+function stopMapLocationWatch() {
+  if (mapWatchId !== null && navigator.geolocation) navigator.geolocation.clearWatch(mapWatchId);
+  mapWatchId = null;
+  liveMapInstance = null;
+  liveMapMarker = null;
+  liveMapAccuracy = null;
+}
+
+function renderGpsMapPage(root) {
+  root.appendChild(el("div",{class:"page-head"},[
+    el("div",{},[
+      el("h2",{text:"📍 GPS карта"}),
+      el("p",{class:"muted",text:"2GIS тәрізді карта: өз орныңды көру және қозғалғанда картадағы орныңның жаңаруы."})
+    ])
+  ]));
+  const panel=el("section",{class:"panel fq-map-panel"});
+  const toolbar=el("div",{class:"toolbar"},[
+    el("button",{class:"btn btn-primary",text:"◎ Менің орным",onClick:()=>requestMapLocation(true)}),
+    el("button",{class:"btn btn-secondary",text:"Қозғалысты бақылауды қосу",onClick:()=>startMapLocationWatch()})
+  ]);
+  const status=el("div",{class:"banner banner-info",text:"Карта жүктелуде. Орналасқан жерді көрсету үшін GPS рұқсатын беріңіз."});
+  const mapBox=el("div",{id:"fqLiveMap",class:"fq-live-map","aria-label":"GPS карта"});
+  const coordinates=el("div",{class:"muted fq-map-coordinates",text:"Орналасқан жер әлі анықталған жоқ."});
+  panel.append(toolbar,status,mapBox,coordinates);
+  root.appendChild(panel);
+  loadLeaflet().then(L=>{
+    if(!document.getElementById("fqLiveMap")) return;
+    liveMapInstance=L.map(mapBox,{zoomControl:true}).setView([51.1694,71.4491],12);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{
+      maxZoom:19,
+      attribution:'&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'
+    }).addTo(liveMapInstance);
+    setTimeout(()=>liveMapInstance?.invalidateSize(),150);
+    status.className="banner banner-info";
+    status.textContent="Карта дайын. Көк нүктені көрсету үшін «Менің орным» батырмасын басыңыз.";
+    requestMapLocation(false);
+  }).catch(err=>{status.className="banner banner-warn";status.textContent=err.message;});
+  
+  function requestMapLocation(recenter) {
+    if(!navigator.geolocation){status.className="banner banner-warn";status.textContent="Бұл құрылғыда GPS анықтау қолжетімсіз.";return;}
+    status.className="banner banner-info";status.textContent="GPS орналасқан жерді анықтап жатыр...";
+    navigator.geolocation.getCurrentPosition(pos=>{
+      updateMapPosition(pos,recenter);
+      status.className="banner banner-info";status.textContent="Орналасқан жер анықталды. Нақты дәлдік GPS сигналына байланысты.";
+    },err=>{
+      status.className="banner banner-warn";
+      status.textContent=err.code===1?"GPS рұқсаты берілмеді. Телефон баптауынан FARMER QAZ үшін орналасқан жер рұқсатын қосыңыз.":err.code===2?"GPS сигналы табылмады. Ашық жерге шығып, GPS-ті қосыңыз.":"GPS анықтау уақыты аяқталды. Қайталап көріңіз.";
+    },{enableHighAccuracy:true,timeout:20000,maximumAge:5000});
+  }
+  function updateMapPosition(pos,recenter=true) {
+    if(!liveMapInstance||!window.L)return;
+    const {latitude,longitude,accuracy}=pos.coords;
+    const point=[latitude,longitude];
+    if(!liveMapMarker) liveMapMarker=window.L.circleMarker(point,{radius:9,color:"#fff",weight:3,fillColor:"#1677ff",fillOpacity:1}).addTo(liveMapInstance);
+    else liveMapMarker.setLatLng(point);
+    if(!liveMapAccuracy) liveMapAccuracy=window.L.circle(point,{radius:accuracy,color:"#1677ff",weight:1,fillOpacity:.08}).addTo(liveMapInstance);
+    else liveMapAccuracy.setLatLng(point).setRadius(accuracy);
+    if(recenter) liveMapInstance.setView(point,Math.max(liveMapInstance.getZoom(),16));
+    coordinates.textContent=`Координат: ${latitude.toFixed(6)}, ${longitude.toFixed(6)} · Дәлдігі: шамамен ${Math.round(accuracy)} м`;
+  }
+  function startMapLocationWatch() {
+    if(!navigator.geolocation){status.className="banner banner-warn";status.textContent="Бұл құрылғыда GPS қолжетімсіз.";return;}
+    if(mapWatchId!==null) navigator.geolocation.clearWatch(mapWatchId);
+    status.className="banner banner-info";status.textContent="Қозғалыс бақылауы қосылды. Қозғалған сайын көк нүкте жаңарып тұрады.";
+    mapWatchId=navigator.geolocation.watchPosition(pos=>updateMapPosition(pos,true),err=>{
+      status.className="banner banner-warn";status.textContent=err.code===1?"GPS рұқсатын қосыңыз.":"GPS сигналы уақытша жоғалды. Сигнал қалпына келгенде бақылау жалғасады.";
+    },{enableHighAccuracy:true,maximumAge:3000,timeout:20000});
+  }
 }
 
 // --- EQUIPMENT: farm equipment register and maintenance reminders ---
