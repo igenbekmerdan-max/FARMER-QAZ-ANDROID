@@ -33,19 +33,20 @@ async function requireUser() {
   return data.user;
 }
 
-export async function signUp({ email, password, fullName, farmName = null }) {
+export async function signUp({ phone, password, fullName, farmName = null }) {
   return supabase.auth.signUp({
-    email: email.trim(),
+    phone: phone.trim(),
     password,
     options: { data: { full_name: fullName.trim(), farm_name: farmName ? farmName.trim() : null } }
   });
 }
 
-export async function signIn({ email, password }) {
-  return supabase.auth.signInWithPassword({
-    email: email.trim(),
-    password
-  });
+export async function signIn({ phone, password }) {
+  return supabase.auth.signInWithPassword({ phone: phone.trim(), password });
+}
+
+export async function verifyPhoneOtp({ phone, token }) {
+  return supabase.auth.verifyOtp({ phone: phone.trim(), token: String(token).trim(), type: "sms" });
 }
 
 export async function signOut() {
