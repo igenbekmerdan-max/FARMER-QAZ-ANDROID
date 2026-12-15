@@ -1850,7 +1850,9 @@ function setupPasswordVisibilityToggles() {
     const input = document.getElementById(inputId);
     if (!input || input.dataset.visibilityToggleReady === "true") continue;
     input.dataset.visibilityToggleReady = "true";
-    const wrap = el("div", { class: "fq-password-wrap" }, [input]);
+    const wrap = el("div", { class: "fq-password-wrap" });
+    input.parentNode.insertBefore(wrap, input);
+    wrap.appendChild(input);
     const toggle = el("button", {
       type: "button",
       class: "fq-password-toggle",
@@ -1865,7 +1867,6 @@ function setupPasswordVisibilityToggles() {
         toggle.setAttribute("aria-pressed", String(visible));
       }
     });
-    input.parentNode.insertBefore(wrap, input);
     wrap.appendChild(toggle);
   }
 }
