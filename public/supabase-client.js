@@ -98,8 +98,7 @@ export async function createOwner({ farmId, fullName, phone = null, village = nu
       full_name: fullName.trim(),
       phone,
       village,
-      notes,
-      group_name: groupName
+      notes
     })
     .select()
     .single();
@@ -465,6 +464,45 @@ export async function searchVeterinaryMedicines({ query = "", registrationStatus
   const results=Array.from(merged.values());
   if(!results.length&&localResult.status==="rejected"&&registryResult.status==="rejected")throw localResult.reason;
   return results.slice(0,limit);
+}
+
+export async function listFarmEquipment(farmId) {
+  const { data, error } = await supabase.from("equipment").select("*")
+    .eq("farm_id", farmId).eq("is_active", true).order("created_at", { ascending: false });
+  if (error) throw error;
+  return data || [];
+}
+
+export async function listEquipmentServiceRecords(farmId) {
+  const { data, error } = await supabase.from("equipment_service_records").select("*")
+    .eq("farm_id", farmId).order("service_date", { ascending: false }).limit(500);
+  if (error) throw error;
+  return data || [];
+}
+
+export async function createEquipment({ farmId, name, equipmentType, brand = null, model = null, productionYear = null, engineVolumeCc = null, meterUnit = "km", currentMeter = 0, oilType = null, oilIntervalValue = null, lastOilChangeMeter = null, lastOilChangeDate = null, notes = null }) {
+  const user = await requireUser();
+  const { data, error } = await supabase.from("equipment").insert({
+    farm_id:farmId, user_id:user.id, name:name.trim(), equipment_type:equipmentType,
+    brand, model, production_year:productionYear, engine_volume_cc:engineVolumeCc,
+    meter_unit:meterUnit, current_meter:currentMeter, oil_type:oilType,
+    oil_interval_value:oilIntervalValue, last_oil_change_meter:lastOilChangeMeter,
+    last_oil_change_date:lastOilChangeDate, notes
+  }).select().single();
+  if (error) throw error;
+  return data;
+}
+
+export async function recordEquipmentService({ farmId, equipmentId, serviceType, serviceDate, meterValue, meterUnit, cost = null, description = null, parts = null, performedBy = null, nextServiceMeter = null, nextServiceDate = null }) {
+  const { data, error } = await supabase.rpc("record_equipment_service", {
+    _farm_id:farmId, _equipment_id:equipmentId, _service_type:serviceType,
+    _service_date:serviceDate, _meter_value:Number(meterValue), _meter_unit:meterUnit,
+    _cost:cost === null || cost === "" ? null : Number(cost), _description:description,
+    _parts:parts, _performed_by:performedBy, _next_service_meter:nextServiceMeter === null || nextServiceMeter === "" ? null : Number(nextServiceMeter),
+    _next_service_date:nextServiceDate || null
+  });
+  if (error) throw error;
+  return data;
 }
 
 export async function listTasks(farmId) {
