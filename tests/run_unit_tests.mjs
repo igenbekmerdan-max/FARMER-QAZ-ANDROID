@@ -166,6 +166,7 @@ test("Equipment data is included in the local snapshot for offline sandbox use",
 
 const equipmentMigration = fs.readFileSync(path.join(root, "supabase/migrations/20261215170000_equipment_maintenance_module.sql"), "utf8");
 const equipmentAccessMigration = fs.readFileSync(path.join(root, "supabase/migrations/20261215173000_equipment_member_owned_records.sql"), "utf8");
+const sqlMigration = fs.readFileSync(path.join(root, "supabase/migrations/20261215175000_equipment_service_interval_updates.sql"), "utf8");
 
 test("Equipment rows are farm-scoped and protected by RLS", () => {
   assert.match(equipmentMigration, /alter table public\.equipment enable row level security/);
@@ -184,6 +185,13 @@ test("All farm members can register their own equipment while service RPC checks
 test("Equipment meter readings can be updated separately from service history", () => {
   assert.match(client, /updateEquipmentMeter/);
   assert.match(app, /Көрсеткішті жаңарту/);
+});
+
+
+test("Equipment oil-change records update the configured interval and can store calendar reminders", () => {
+  assert.match(app, /item\.oil_interval_value=record\.next_service_meter-record\.meter_value/);
+  assert.match(app, /latestService\?\.next_service_date/);
+  assert.match(sqlMigration, /oil_interval_value = case/);
 });
 
 const passed = results.filter((result) => result.status === "PASS").length;
