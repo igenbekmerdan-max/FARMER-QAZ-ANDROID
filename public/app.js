@@ -1576,19 +1576,6 @@ function wireEvents() {
     document.getElementById("sidebar").classList.toggle("open");
   });
 
-  document.getElementById("openConfigBtn").addEventListener("click", () => openModal("configModal"));
-  document.getElementById("bannerConfigBtn").addEventListener("click", () => openModal("configModal"));
-  document.getElementById("saveConfigBtn").addEventListener("click", () => {
-    try {
-      const parsed = JSON.parse(document.getElementById("firebaseConfigInput").value);
-      if (!parsed.apiKey || !parsed.projectId) throw new Error("apiKey және projectId міндетті");
-      localStorage.setItem("fq_firebase_config", JSON.stringify(parsed));
-      location.reload();
-    } catch (err) {
-      showToast("JSON қатесі: " + err.message);
-    }
-  });
-
   document.getElementById("tabLoginBtn").addEventListener("click", () => {
     document.getElementById("loginForm").classList.remove("hidden");
     document.getElementById("registerForm").classList.add("hidden");
@@ -1612,7 +1599,7 @@ function wireEvents() {
     try {
       const { error } = await sbSignIn({ email:document.getElementById("loginEmail").value.trim(), password:document.getElementById("loginPass").value }); if (error) throw error;
     } catch (err) {
-      showToast(authErrorMessage(err));
+      showToast(err.message || "Кіру қатесі");
     } finally {
       if (submitButton) { submitButton.disabled = false; if (originalLabel) submitButton.textContent = originalLabel; }
     }
@@ -1652,17 +1639,6 @@ function wireEvents() {
   window.addEventListener("online", updateNetworkBadge);
   window.addEventListener("offline", updateNetworkBadge);
 }
-
-// FARMER QAZ Firebase project configuration
-window.__firebase_config = {
-  apiKey: "AIzaSyAt6L086NDd2nFA0DNaulNVD7btofbw28g",
-  authDomain: "farmer-qaz.firebaseapp.com",
-  projectId: "farmer-qaz",
-  storageBucket: "farmer-qaz.firebasestorage.app",
-  messagingSenderId: "827224127592",
-  appId: "1:827224127592:web:79e0da842bdca4425de3dd",
-  measurementId: "G-WLBC2485D5"
-};
 
 // --- BOOT ---
 // Native Android builds ship the web assets inside the APK; do not register the PWA
