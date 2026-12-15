@@ -142,6 +142,27 @@ test("Veterinary registry catalog is cached on-device for offline medicine looku
 });
 
 
+
+test("Equipment module has farm-scoped CRUD and service history data access", () => {
+  assert.match(client, /from\("equipment"\)/);
+  assert.match(client, /from\("equipment_service_records"\)/);
+  assert.match(client, /rpc\("record_equipment_service"/);
+  assert.match(app, /function renderEquipmentPage/);
+  assert.match(app, /pageId === "equipment"\) renderEquipmentPage/);
+});
+
+test("Equipment maintenance reminders support km and engine-hour meters", () => {
+  assert.match(app, /suggestEquipmentOilInterval/);
+  assert.match(app, /last_oil_change_meter/);
+  assert.match(app, /equipmentMeterLabel/);
+  assert.match(app, /Май ауыстыру мерзімі келді/);
+});
+
+test("Equipment data is included in the local snapshot for offline sandbox use", () => {
+  assert.match(app, /equipmentServiceRecords: state\.equipmentServiceRecords/);
+  assert.match(app, /state\.equipment = snap\.equipment \|\| \[\]/);
+});
+
 const passed = results.filter((result) => result.status === "PASS").length;
 const failed = results.length - passed;
 console.log(JSON.stringify({ total: results.length, passed, failed, results }, null, 2));
