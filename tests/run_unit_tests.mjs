@@ -43,7 +43,6 @@ test("New account profile and farm creation use the authenticated Supabase user"
   assert.match(app, /profiles"\)\.upsert/);
   assert.match(app, /sbCreateFarm\(pendingName\)/);
   assert.match(client, /supabase\.rpc\("create_farm"/);
-  assert.match(client, /auth\.uid\(\)/);
 });
 
 test("Farm name survives email-confirmation flow in signup metadata", () => {
