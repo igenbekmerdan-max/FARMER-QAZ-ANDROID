@@ -277,8 +277,17 @@ export async function createTreatment({ farmId, animalId, medicine, dosage, batc
     withdrawal_milk_until:milkUntil
   }).select().single();
   if (error) throw error;
+  const { data: currentAnimal, error: currentAnimalError } = await supabase.from("animals")
+    .select("withdrawal_meat_until,withdrawal_milk_until").eq("id",animalId).eq("farm_id",farmId).single();
+  if (currentAnimalError) throw currentAnimalError;
+  const nextMeatUntil = meatUntil && currentAnimal.withdrawal_meat_until
+    ? (meatUntil > currentAnimal.withdrawal_meat_until ? meatUntil : currentAnimal.withdrawal_meat_until)
+    : (meatUntil || currentAnimal.withdrawal_meat_until);
+  const nextMilkUntil = milkUntil && currentAnimal.withdrawal_milk_until
+    ? (milkUntil > currentAnimal.withdrawal_milk_until ? milkUntil : currentAnimal.withdrawal_milk_until)
+    : (milkUntil || currentAnimal.withdrawal_milk_until);
   const { error: animalError } = await supabase.from("animals").update({
-    withdrawal_meat_until:meatUntil, withdrawal_milk_until:milkUntil, updated_at:new Date().toISOString()
+    withdrawal_meat_until:nextMeatUntil, withdrawal_milk_until:nextMilkUntil, updated_at:new Date().toISOString()
   }).eq("id",animalId).eq("farm_id",farmId);
   if (animalError) throw animalError;
   return data;
@@ -317,9 +326,9 @@ export async function createVetEmergencyAlert({ farmId, animalId = null, symptom
 
 export async function listFarmVetData(farmId) {
   const [treatments, vaccinations, alerts] = await Promise.all([
-    supabase.from("treatments").select("*, animals(tag_number, group_name)").eq("farm_id",farmId).order("treated_on",{ascending:false}).limit(200),
-    supabase.from("vaccinations").select("*, animals(tag_number, group_name)").eq("farm_id",farmId).order("administered_on",{ascending:false}).limit(200),
-    supabase.from("vet_emergency_alerts").select("*, animals(tag_number, group_name)").eq("farm_id",farmId).order("created_at",{ascending:false}).limit(100)
+    supabase.from("treatments").select("*").eq("farm_id",farmId).order("treated_on",{ascending:false}).limit(200),
+    supabase.from("vaccinations").select("*").eq("farm_id",farmId).order("administered_on",{ascending:false}).limit(200),
+    supabase.from("vet_emergency_alerts").select("*").eq("farm_id",farmId).order("created_at",{ascending:false}).limit(100)
   ]);
   if (treatments.error) throw treatments.error;
   if (vaccinations.error) throw vaccinations.error;
