@@ -228,7 +228,7 @@ function authErrorMessage(err, sessionError = false) {
   const code = String(err?.code || "");
   const rawMessage = String(err?.message || "");
   const ru = state.lang === "ru";
-  const cooldownMatch = rawMessage.match(/only request this after\\s+(\\d+)\\s+seconds?/i);
+  const cooldownMatch = rawMessage.match(/only request this after\s+(\d+)\s+seconds?/i);
   if (cooldownMatch) {
     const seconds = Number(cooldownMatch[1]);
     return ru
@@ -1870,7 +1870,8 @@ function setupPasswordVisibilityToggles() {
   }
 }
 
-function wireEvents() {\n  setupPasswordVisibilityToggles();
+function wireEvents() {
+  setupPasswordVisibilityToggles();
   document.querySelectorAll("[data-close-modal]").forEach((btn) => {
     btn.addEventListener("click", () => closeModal(btn.getAttribute("data-close-modal")));
   });
