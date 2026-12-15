@@ -353,6 +353,27 @@ export async function listFarmVetData(farmId) {
 
 let veterinaryRegistryCache = null;
 let veterinaryRegistryPromise = null;
+const VETERINARY_REGISTRY_CACHE_KEY = "farmer_qaz_veterinary_registry_v1";
+
+function readCachedVeterinaryRegistry() {
+  try {
+    if (typeof localStorage === "undefined") return null;
+    const saved = JSON.parse(localStorage.getItem(VETERINARY_REGISTRY_CACHE_KEY) || "null");
+    return Array.isArray(saved?.rows) && saved.rows.length ? saved.rows : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveCachedVeterinaryRegistry(rows) {
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(VETERINARY_REGISTRY_CACHE_KEY, JSON.stringify({ savedAt: new Date().toISOString(), rows }));
+    }
+  } catch {
+    // Storage quota/private-mode failures must not prevent online medicine search.
+  }
+}
 
 function normalizeRegistryMedicine(raw) {
   const galenUrl=(value)=>{if(!value)return "";try{return new URL(String(value),"https://galen.kz").toString();}catch{return "";}};
@@ -404,8 +425,14 @@ async function getVeterinaryRegistryCatalog() {
         const rows=Array.isArray(payload)?payload:(payload.products||payload.data||payload.items||payload.records||[]);
         if(!Array.isArray(rows))throw new Error("Ветеринариялық реестрдің дерек пішімі танылмады.");
         veterinaryRegistryCache=rows.map(normalizeRegistryMedicine);
+        saveCachedVeterinaryRegistry(veterinaryRegistryCache);
         return veterinaryRegistryCache;
-      }).catch(error=>{veterinaryRegistryPromise=null;throw error;});
+      }).catch(error=>{
+        const cached=readCachedVeterinaryRegistry();
+        if(cached){veterinaryRegistryCache=cached;return cached;}
+        veterinaryRegistryPromise=null;
+        throw error;
+      });
   }
   return veterinaryRegistryPromise;
 }
