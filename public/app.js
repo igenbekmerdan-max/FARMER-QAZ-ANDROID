@@ -515,7 +515,7 @@ async function loadSupabaseUserSession(user) {
   state.tasks = tasks.map(tk => ({ id:tk.id, title:tk.title, status:tk.status, assignedTo:tk.assigned_to, dueDate:tk.due_date }));
   state.members = members.map(m => ({ id:m.user_id, name:m.user_id === user.id ? state.user.name : "Қатысушы", roles:[m.role], status:m.status }));
   state.vetLogs = [
-    ...vetData.alerts.map(v => ({ id:v.id, type:"emergency_alert", symptoms:v.symptoms, severity:v.severity, status:v.status, animalId:v.animal_id, animalTag:v.animals?.tag_number, createdAtMs:new Date(v.created_at).getTime(), _syncStatus:"synced" })),
+    ...vetData.alerts.map(v => ({ id:v.id, type:"emergency_alert", symptoms:v.symptoms, severity:v.severity, status:v.status, animalId:v.animal_id, animalTag:state.animals.find(x=>x.id===v.animal_id)?.earTag, createdAtMs:new Date(v.created_at).getTime(), _syncStatus:"synced" })),
     ...vetData.treatments.map(v => ({ id:v.id, type:"treatment", drugName:v.medicine, doseAndRoute:v.dosage, batchNumber:v.batch_number, expiryDate:v.expiry_date, vetName:v.vet_name, withdrawalMeatUntil:v.withdrawal_meat_until, withdrawalMilkUntil:v.withdrawal_milk_until, animalId:v.animal_id, animalTag:v.animals?.tag_number, groupName:v.group_name, createdAtMs:new Date(v.created_at).getTime(), _syncStatus:"synced" })),
     ...vetData.vaccinations.map(v => ({ id:v.id, type:"vaccination", vaccineName:v.vaccine_name, administeredOn:v.administered_on, nextDueOn:v.next_due_on, batchNumber:v.batch_number, expiryDate:v.expiry_date, administeredBy:v.administered_by, animalId:v.animal_id, animalTag:v.animals?.tag_number, createdAtMs:new Date(v.created_at).getTime(), _syncStatus:"synced" }))
   ].sort((x,y) => y.createdAtMs-x.createdAtMs);
