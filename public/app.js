@@ -1,4 +1,4 @@
-import { supabase, signIn as sbSignIn, signUp as sbSignUp, signOut as sbSignOut, createFarm as sbCreateFarm, createAnimal as sbCreateAnimal, createTask as sbCreateTask, listMyFarms, listAnimals, listTasks } from "./supabase-client.js";
+import { supabase, signIn as sbSignIn, signUp as sbSignUp, signOut as sbSignOut, createFarm as sbCreateFarm, createAnimal as sbCreateAnimal, createTask as sbCreateTask, listMyFarms, listFarmMembers, listAnimals, listTasks } from "./supabase-client.js";
 // FARMER QAZ v2.1 — Production Architecture Frontend
 // Fixes all P0 & P1 audit findings:
 // - P0 #1: Worker task completion field alignment (completedAtMs, updatedAtMs, _syncStatus)
@@ -510,9 +510,10 @@ async function loadSupabaseUserSession(user) {
   if (!farms.length && pendingName) { await sbCreateFarm(pendingName); localStorage.removeItem("fq_pending_farm_name"); farms = await listMyFarms(); }
   if (!farms.length) { showAuthScreen(); showToast("Шаруашылық табылмады. Тіркелу бөлімінен шаруашылық ашыңыз."); return; }
   state.farm = { id:farms[0].id, name:farms[0].name }; state.roles = [farms[0].role]; state.memberStatus = farms[0].status;
-  const [animals, tasks] = await Promise.all([listAnimals(state.farm.id), listTasks(state.farm.id)]);
+  const [animals, tasks, members] = await Promise.all([listAnimals(state.farm.id), listTasks(state.farm.id), listFarmMembers(state.farm.id)]);
   state.animals = animals.map(a => ({ id:a.id, earTag:a.tag_number, species:a.species, sex:a.sex, breed:a.breed, weightKg:a.weight_kg, birthDate:a.birth_date, notes:a.notes, _syncStatus:"synced" }));
   state.tasks = tasks.map(tk => ({ id:tk.id, title:tk.title, status:tk.status, assignedTo:tk.assigned_to, dueDate:tk.due_date }));
+  state.members = members.map(m => ({ id:m.user_id, name:m.user_id === user.id ? state.user.name : "Қатысушы", roles:[m.role], status:m.status }));
   state.animalsCursor = null; enterAppShell();
 }
 // --- LOCAL SANDBOX MODE ---
@@ -1515,7 +1516,7 @@ function wireEvents() {
         if (profileError) throw profileError;
         // Pending farm creation is handled once by the auth-state listener.
       } else { showToast("Тіркелу жасалды. Email-ді растаңыз, содан кейін кіріңіз — шаруашылық автоматты ашылады."); }
-    } catch (err) { showToast(err.message || "Тіркелу қатесі"); }
+    } catch (err) { localStorage.removeItem("fq_pending_farm_name"); showToast(err.message || "Тіркелу қатесі"); }
   });
 
   document.getElementById("enterSandboxBtn").addEventListener("click", enterSandboxMode);
