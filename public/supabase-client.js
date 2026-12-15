@@ -350,24 +350,92 @@ export async function listFarmVetData(farmId) {
 }
 
 
-export async function searchVeterinaryMedicines({ query = "", registrationStatus = null, limit = 60 } = {}) {
-  let request = supabase.from("veterinary_medicines").select("*").order("brand_name", { ascending: true }).limit(limit);
-  if (registrationStatus) request = request.eq("registration_status", registrationStatus);
-  const term = String(query || "").trim().replace(/[,%()_*]/g, " ").replace(/\\s+/g, " ").slice(0, 100);
-  if (term) {
-    const pattern = `%${term}%`;
-    request = request.or([
-      `brand_name.ilike.${pattern}`,
-      `name_kk.ilike.${pattern}`,
-      `name_ru.ilike.${pattern}`,
-      `active_ingredient.ilike.${pattern}`,
-      `indications_kk.ilike.${pattern}`,
-      `indications_ru.ilike.${pattern}`
-    ].join(","));
+
+let veterinaryRegistryCache = null;
+let veterinaryRegistryPromise = null;
+
+function normalizeRegistryMedicine(raw) {
+  const statusText=String(raw.status||"").toLowerCase();
+  const registrationStatus=/active|valid|действ|қолданыста/.test(statusText)?"registered":
+    /suspend|stop|приостанов|тоқтат/.test(statusText)?"suspended":
+    /expired|истек|мерзім.*өт/.test(statusText)?"expired":"unknown";
+  const asText=(value)=>Array.isArray(value)?value.map(v=>typeof v==="string"?v:(v?.name||v?.title||"")).filter(Boolean).join(", "):(value==null?"":String(value));
+  return {
+    id:raw.ru_number||raw.registration_number||raw.id||raw.url||raw.card_url,
+    registration_number:raw.ru_number||raw.registration_number||"",
+    registration_status:registrationStatus,
+    brand_name:raw.name||raw.brand_name||raw.trade_name||raw.name_alias||"Атауы көрсетілмеген",
+    name_kk:raw.name_kk||"",
+    name_ru:raw.name_ru||raw.name_alias||"",
+    active_ingredient:raw.active_substance||raw.active_ingredient||"",
+    strength:raw.strength||"",
+    dosage_form:raw.form||raw.dosage_form||raw.release_form||"",
+    manufacturer:raw.manufacturer||raw.producer||"",
+    country_of_origin:raw.country||raw.country_of_origin||"",
+    species:asText(raw.species).split(",").map(s=>s.trim()).filter(Boolean),
+    indications_kk:asText(raw.purposes||raw.indications||raw.purpose),
+    indications_ru:asText(raw.purposes||raw.indications||raw.purpose),
+    administration_route:asText(raw.route||raw.administration_route),
+    dosage_instructions:"",
+    frequency_duration:"",
+    contraindications:asText(raw.contraindications),
+    adverse_reactions:"",
+    meat_withdrawal_days:null,
+    milk_withdrawal_days:null,
+    storage_conditions:"",
+    shelf_life:"",
+    warnings:"Дозалау және каренция мерзімі ашық реестр жиынтығында жарияланбаған. Нақты бекітілген нұсқаулықты тексеріңіз.",
+    official_source_url:raw.url||raw.card_url||raw.source_url||"https://galen.kz/kk/",
+    leaflet_url:raw.instruction_url||raw.leaflet_url||"",
+    source_name:"ҚР мемлекеттік ветеринариялық препараттар реестрі арқылы Galen ашық деректері (CC BY 4.0)",
+    source_checked_at:raw.as_of||raw.updated_at||raw.source_date||"",
+    _source:"galen_registry"
+  };
+}
+
+async function getVeterinaryRegistryCatalog() {
+  if(veterinaryRegistryCache) return veterinaryRegistryCache;
+  if(!veterinaryRegistryPromise){
+    veterinaryRegistryPromise=fetch("https://galen.kz/data/v1/products.json",{headers:{Accept:"application/json"}})
+      .then(response=>{if(!response.ok)throw new Error("Ашық ветеринариялық реестр уақытша қолжетімсіз.");return response.json();})
+      .then(payload=>{
+        const rows=Array.isArray(payload)?payload:(payload.products||payload.data||payload.items||payload.records||[]);
+        if(!Array.isArray(rows))throw new Error("Ветеринариялық реестрдің дерек пішімі танылмады.");
+        veterinaryRegistryCache=rows.map(normalizeRegistryMedicine);
+        return veterinaryRegistryCache;
+      }).catch(error=>{veterinaryRegistryPromise=null;throw error;});
   }
-  const { data, error } = await request;
-  if (error) throw error;
-  return data || [];
+  return veterinaryRegistryPromise;
+}
+
+export async function searchVeterinaryMedicines({ query = "", registrationStatus = null, limit = 60 } = {}) {
+  const term=String(query||"").trim().toLocaleLowerCase();
+  const [localResult,registryResult]=await Promise.allSettled([
+    (async()=>{
+      let request=supabase.from("veterinary_medicines").select("*").order("brand_name",{ascending:true}).limit(limit);
+      if(registrationStatus)request=request.eq("registration_status",registrationStatus);
+      const safeTerm=term.replace(/[,%()_*]/g," ").replace(/\\s+/g," ").slice(0,100);
+      if(safeTerm){
+        const pattern=`%${safeTerm}%`;
+        request=request.or([`brand_name.ilike.${pattern}`,`name_kk.ilike.${pattern}`,`name_ru.ilike.${pattern}`,`active_ingredient.ilike.${pattern}`,`indications_kk.ilike.${pattern}`,`indications_ru.ilike.${pattern}`].join(","));
+      }
+      const {data,error}=await request;if(error)throw error;return data||[];
+    })(),
+    getVeterinaryRegistryCatalog()
+  ]);
+  const local=localResult.status==="fulfilled"?localResult.value:[];
+  const registry=registryResult.status==="fulfilled"?registryResult.value:[];
+  const filtered=registry.filter(m=>{
+    const statusOk=!registrationStatus||m.registration_status===registrationStatus;
+    const haystack=[m.brand_name,m.name_kk,m.name_ru,m.active_ingredient,m.indications_kk,m.registration_number,m.manufacturer,...(m.species||[])].join(" ").toLocaleLowerCase();
+    return statusOk&&(!term||haystack.includes(term));
+  });
+  const merged=new Map();
+  for(const row of filtered)merged.set(row.registration_number||row.id,row);
+  for(const row of local)merged.set(row.registration_number||row.id,row);
+  const results=Array.from(merged.values());
+  if(!results.length&&localResult.status==="rejected"&&registryResult.status==="rejected")throw localResult.reason;
+  return results.slice(0,limit);
 }
 
 export async function listTasks(farmId) {
