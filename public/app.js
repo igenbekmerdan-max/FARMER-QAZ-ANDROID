@@ -49,6 +49,7 @@ const I18N = {
     nav_tasks: "Тапсырмалар",
     nav_staff: "Қызметкерлер & RBAC",
     nav_reports: "Есептер & CSV",
+    nav_medicines: "Дәрілер анықтамалығы",
     addAnimal: "Мал қосу",
     species_cattle: "Ірі қара",
     species_sheep: "Қой",
@@ -108,6 +109,7 @@ const I18N = {
     nav_tasks: "Задачи",
     nav_staff: "Сотрудники и RBAC",
     nav_reports: "Отчёты и CSV",
+    nav_medicines: "Справочник препаратов",
     addAnimal: "Добавить животное",
     species_cattle: "Крупный рогатый скот",
     species_sheep: "Овцы",
@@ -574,6 +576,7 @@ function renderNav() {
     { id: "ai", icon: "✧", roles: ["owner", "shepherd", "vet"] },
     { id: "scanner", icon: "⛨", roles: ["owner", "shepherd", "vet"] },
     { id: "vet", icon: "🩺", roles: ["owner", "vet", "shepherd"] },
+    { id: "medicines", icon: "💊", roles: ["owner", "vet", "shepherd", "worker"] },
     { id: "tasks", icon: "☑", roles: ["owner", "shepherd", "worker"] },
     { id: "staff", icon: "♙", roles: ["owner"] },
     { id: "reports", icon: "▥", roles: ["owner"] }
@@ -606,6 +609,7 @@ function goToPage(pageId) {
   else if (pageId === "ai") renderAiPage(root);
   else if (pageId === "scanner") renderScannerPage(root);
   else if (pageId === "vet") renderVetPage(root);
+  else if (pageId === "medicines") renderMedicinesPage(root);
   else if (pageId === "tasks") renderTasksPage(root);
   else if (pageId === "staff") renderStaffPage(root);
   else if (pageId === "reports") renderReportsPage(root);
@@ -1175,6 +1179,95 @@ function renderVetPage(root) {
     historyPanel.appendChild(list);
   }
   root.appendChild(historyPanel);
+}
+
+
+ // --- VETERINARY MEDICINE DIRECTORY: searchable, source-verified reference ---
+async function renderMedicinesPage(root) {
+  root.appendChild(el("div", { class:"page-head" }, [
+    el("div", {}, [
+      el("h2", { text:t("nav_medicines") }),
+      el("p", { class:"muted", text:"Препаратты атауы, әсер етуші заты немесе қолданылу мақсаты бойынша іздеңіз." })
+    ])
+  ]));
+  root.appendChild(el("div", { class:"banner banner-info", text:"Доза мен қолдану тәртібі тек нақты өндіруші, концентрация және дәрілік түрге арналған ресми нұсқаулықтан көрсетіледі. Расталмаған мәлімет бойынша ем тағайындауға болмайды." }));
+  const panel=el("section",{class:"panel"});
+  const form=el("form",{class:"form-grid"});
+  const query=el("input",{type:"search",placeholder:"Мысалы: Ивермектин, антибиотик, кенеге қарсы...",autocomplete:"off"});
+  const status=el("select",{},[
+    el("option",{value:"",text:"Барлық мәртебе"}),
+    el("option",{value:"registered",text:"Тіркелген"}),
+    el("option",{value:"expired",text:"Тіркеу мерзімі өткен"}),
+    el("option",{value:"suspended",text:"Тоқтатылған"}),
+    el("option",{value:"unverified",text:"Расталмаған"})
+  ]);
+  const submit=el("button",{type:"submit",class:"btn btn-primary",text:"🔎 Дәріні іздеу"});
+  form.appendChild(fieldWrap("Дәрі атауы / белсенді заты / мақсаты",query,true));
+  form.appendChild(fieldWrap("Тіркелу мәртебесі",status));
+  form.appendChild(el("div",{class:"field full"},[submit]));
+  panel.appendChild(form);
+  const results=el("div",{class:"list", "aria-live":"polite"});
+  const detail=el("div",{class:"panel hidden"});
+  panel.appendChild(results);root.appendChild(panel);root.appendChild(detail);
+  const field=(label,value)=> {
+    if(value===null||value===undefined||value==="") return null;
+    return el("div",{class:"list-item"},[
+      el("div",{class:"list-main"},[el("strong",{text:label}),el("div",{text:Array.isArray(value)?value.join(", "):String(value)})])
+    ]);
+  };
+  const showDetails=(m)=>{
+    detail.innerHTML="";
+    detail.classList.remove("hidden");
+    detail.appendChild(el("div",{class:"panel-head"},[
+      el("h3",{text:m.brand_name||m.name_kk||m.name_ru||"Препарат"}),
+      el("span",{class:"badge",text:({registered:"Тіркелген",expired:"Мерзімі өткен",suspended:"Тоқтатылған",unverified:"Расталмаған",unknown:"Мәртебесі белгісіз"})[m.registration_status]||"Мәртебесі белгісіз"})
+    ]));
+    const fields=[
+      ["Қазақша атауы",m.name_kk],["Орысша атауы",m.name_ru],["Әсер етуші заты",m.active_ingredient],
+      ["Концентрациясы",m.strength],["Дәрілік түрі",m.dosage_form],["Өндіруші",m.manufacturer],
+      ["Шыққан елі",m.country_of_origin],["Тіркеу нөмірі",m.registration_number],
+      ["Қандай малға арналған",m.species],["Қолданылу мақсаты",state.lang==="ru"?(m.indications_ru||m.indications_kk):(m.indications_kk||m.indications_ru)],
+      ["Енгізу тәсілі",m.administration_route],["Қолдану нұсқаулығы",m.dosage_instructions],
+      ["Қолдану жиілігі мен ұзақтығы",m.frequency_duration],["Қарсы көрсетілімдері",m.contraindications],
+      ["Жанама әсерлері",m.adverse_reactions],["Етке шектеу мерзімі (күн)",m.meat_withdrawal_days],
+      ["Сүтке шектеу мерзімі (күн)",m.milk_withdrawal_days],["Сақтау шарттары",m.storage_conditions],
+      ["Жарамдылық мерзімі",m.shelf_life],["Ескертулер",m.warnings],
+      ["Дереккөз",m.source_name],["Ақпарат тексерілген күн",m.source_checked_at]
+    ];
+    for(const [label,value] of fields){const node=field(label,value);if(node)detail.appendChild(node);}
+    if(m.official_source_url){
+      detail.appendChild(el("a",{href:m.official_source_url,target:"_blank",rel:"noopener noreferrer",class:"btn btn-secondary",text:"Ресми дереккөзді ашу"}));
+    }
+    if(m.leaflet_url){
+      detail.appendChild(el("a",{href:m.leaflet_url,target:"_blank",rel:"noopener noreferrer",class:"btn btn-soft",text:"Өндірушінің нұсқаулығын ашу"}));
+    }
+    if(!m.dosage_instructions||!m.meat_withdrawal_days&&!m.milk_withdrawal_days){
+      detail.appendChild(el("div",{class:"banner banner-warn",text:"Бұл карточкада қолдану немесе өнімге шектеу мерзімі толық расталмаған. Нақты қаптаманың ресми нұсқаулығын тексеріп, ветеринармен кеңесіңіз."}));
+    }
+  };
+  async function search(){
+    results.innerHTML="";
+    detail.classList.add("hidden");
+    submit.disabled=true;submit.textContent="Іздеу...";
+    try{
+      if(state.mode!=="cloud") throw new Error("Дәрілердің ортақ анықтамалығын іздеу үшін интернетке қосылып, аккаунтқа кіріңіз.");
+      const rows=await sbSearchVeterinaryMedicines({query:query.value,registrationStatus:status.value||null});
+      if(!rows.length){results.appendChild(el("div",{class:"empty-state",text:"Сәйкес препарат табылмады. Атауын немесе әсер етуші затын басқаша жазып көріңіз. Базаға тек ресми дереккөзбен расталған карточкалар енгізіледі."}));return;}
+      rows.forEach(m=>{
+        const name=m.brand_name||m.name_kk||m.name_ru||"Атауы көрсетілмеген";
+        const sub=[m.active_ingredient,m.strength,m.dosage_form].filter(Boolean).join(" · ");
+        const item=el("button",{type:"button",class:"list-item",style:"width:100%;text-align:left;cursor:pointer"},[
+          el("div",{class:"list-main"},[el("strong",{text:name}),el("div",{class:"muted",text:sub||"Қосымша мәлімет жоқ"})]),
+          el("span",{class:"badge",text:m.registration_status==="registered"?"Тіркелген":m.registration_status==="unverified"?"Расталмаған":"Тексеру"})
+        ]);
+        item.addEventListener("click",()=>showDetails(m));results.appendChild(item);
+      });
+    }catch(err){results.appendChild(el("div",{class:"banner banner-warn",text:err.message||"Дәрілер базасын жүктеу мүмкін болмады."}));}
+    finally{submit.disabled=false;submit.textContent="🔎 Дәріні іздеу";}
+  }
+  form.addEventListener("submit",e=>{e.preventDefault();search();});
+  status.addEventListener("change",search);
+  await search();
 }
 
 // --- PAGE 6: TASKS (P0 #1 completedAtMs Alignment + P1 #7 Proper Assignee Selection) ---
