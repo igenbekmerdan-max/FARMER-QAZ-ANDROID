@@ -355,6 +355,7 @@ let veterinaryRegistryCache = null;
 let veterinaryRegistryPromise = null;
 
 function normalizeRegistryMedicine(raw) {
+  const galenUrl=(value)=>{if(!value)return "";try{return new URL(String(value),"https://galen.kz").toString();}catch{return "";}};
   const statusText=String(raw.status||"").toLowerCase();
   const registrationStatus=/active|valid|действ|қолданыста/.test(statusText)?"registered":
     /suspend|stop|приостанов|тоқтат/.test(statusText)?"suspended":
@@ -385,8 +386,9 @@ function normalizeRegistryMedicine(raw) {
     storage_conditions:"",
     shelf_life:"",
     warnings:"Дозалау және каренция мерзімі ашық реестр жиынтығында жарияланбаған. Нақты бекітілген нұсқаулықты тексеріңіз.",
-    official_source_url:raw.url||raw.card_url||raw.source_url||"https://galen.kz/kk/",
-    leaflet_url:raw.instruction_url||raw.leaflet_url||"",
+    official_source_url:galenUrl(raw.url||raw.card_url||raw.source_url)||"https://galen.kz/kk/",
+    leaflet_url:galenUrl(raw.instruction_url||raw.leaflet_url),
+    has_instruction_text:Boolean(raw.has_instruction_text),
     source_name:"ҚР мемлекеттік ветеринариялық препараттар реестрі арқылы Galen ашық деректері (CC BY 4.0)",
     source_checked_at:raw.as_of||raw.updated_at||raw.source_date||"",
     _source:"galen_registry"
