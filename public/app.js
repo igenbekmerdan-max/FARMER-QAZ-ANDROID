@@ -1,3 +1,4 @@
+import { supabase, signIn as sbSignIn, signUp as sbSignUp, signOut as sbSignOut, createFarm as sbCreateFarm, listMyFarms, listAnimals, listTasks } from "./supabase-client.js";
 // FARMER QAZ v2.1 — Production Architecture Frontend
 // Fixes all P0 & P1 audit findings:
 // - P0 #1: Worker task completion field alignment (completedAtMs, updatedAtMs, _syncStatus)
@@ -151,7 +152,8 @@ let state = {
   members: [],
   outboxCount: 0,
   conflicts: [],
-  fb: null
+  fb: null,
+  supabaseReady: false
 };
 
 let outboxRetryTimer = null;
@@ -599,6 +601,28 @@ async function loadCloudUserSession(fbUser) {
   if (navigator.onLine) flushOutbox();
 }
 
+async function initSupabase() {
+  state.supabaseReady = true;
+  document.getElementById("configWarningBanner")?.classList.add("hidden");
+  supabase.auth.onAuthStateChange((event, session) => {
+    if (event === "SIGNED_OUT") { resetSessionState(); showAuthScreen(); }
+    if (session?.user && ["INITIAL_SESSION", "SIGNED_IN", "TOKEN_REFRESHED"].includes(event)) setTimeout(() => loadSupabaseUserSession(session.user).catch(err => showToast(err.message)), 0);
+  });
+}
+
+async function loadSupabaseUserSession(user) {
+  state.mode = "cloud"; state.fb = null;
+  state.user = { uid:user.id, email:user.email || "", name:user.user_metadata?.full_name || user.email || "Фермер" };
+  let farms = await listMyFarms();
+  const pendingName = localStorage.getItem("fq_pending_farm_name");
+  if (!farms.length && pendingName) { await sbCreateFarm(pendingName); localStorage.removeItem("fq_pending_farm_name"); farms = await listMyFarms(); }
+  if (!farms.length) { showAuthScreen(); showToast("Шаруашылық табылмады. Тіркелу бөлімінен шаруашылық ашыңыз."); return; }
+  state.farm = { id:farms[0].id, name:farms[0].name }; state.roles = [farms[0].role]; state.memberStatus = farms[0].status;
+  const [animals, tasks] = await Promise.all([listAnimals(state.farm.id), listTasks(state.farm.id)]);
+  state.animals = animals.map(a => ({ id:a.id, earTag:a.tag_number, species:a.species, sex:a.sex, breed:a.breed, weightKg:a.weight_kg, birthDate:a.birth_date, notes:a.notes, _syncStatus:"synced" }));
+  state.tasks = tasks.map(tk => ({ id:tk.id, title:tk.title, status:tk.status, assignedTo:tk.assigned_to, dueDate:tk.due_date }));
+  state.animalsCursor = null; enterAppShell();
+}
 // --- LOCAL SANDBOX MODE ---
 async function enterSandboxMode() {
   state.mode = "sandbox";
@@ -1609,12 +1633,12 @@ function wireEvents() {
 
   document.getElementById("loginForm").addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (!state.fb) { showToast(state.lang === "ru" ? "Сначала настройте Firebase или выберите Sandbox." : "Алдымен Firebase конфигурациясын қосыңыз немесе Sandbox таңдаңыз"); return; }
+    if (!state.supabaseReady) { showToast("Supabase қосылымы дайын емес."); return; }
     const submitButton = e.submitter || document.querySelector('#loginForm button[type="submit"]');
     const originalLabel = submitButton?.textContent;
     if (submitButton) { submitButton.disabled = true; submitButton.textContent = state.lang === "ru" ? "Вход..." : "Кіру..."; }
     try {
-      await state.fb.signInWithEmailAndPassword(state.fb.auth, document.getElementById("loginEmail").value.trim(), document.getElementById("loginPass").value);
+      const { error } = await sbSignIn({ email:document.getElementById("loginEmail").value.trim(), password:document.getElementById("loginPass").value }); if (error) throw error;
     } catch (err) {
       showToast(authErrorMessage(err));
     } finally {
@@ -1624,21 +1648,21 @@ function wireEvents() {
 
   document.getElementById("registerForm").addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (!state.fb) { showToast("Алдымен Firebase конфигурациясын қосыңыз"); return; }
+    if (!state.supabaseReady) { showToast("Supabase қосылымы дайын емес."); return; }
     try {
-      const cred = await state.fb.createUserWithEmailAndPassword(state.fb.auth, document.getElementById("regEmail").value, document.getElementById("regPass").value);
       const name = document.getElementById("regName").value.trim();
-      await state.fb.updateProfile(cred.user, { displayName: name });
-      const mode = document.getElementById("regMode").value;
-      if (mode === "create_farm") {
-        const fn = state.fb.httpsCallable(state.fb.functions, "createFarm");
-        await fn({ farmName: document.getElementById("regFarmName").value.trim(), ownerName: name });
-      } else {
-        const fn = state.fb.httpsCallable(state.fb.functions, "joinFarmWithToken");
-        await fn({ token: document.getElementById("regInviteToken").value.trim(), displayName: name });
-      }
-      await loadCloudUserSession(cred.user);
-    } catch (err) { showToast(err.message); }
+      if (document.getElementById("regMode").value !== "create_farm") { showToast("Шақыру арқылы қосылу келесі кезеңде қосылады. Жаңа шаруашылық ашуды таңдаңыз."); return; }
+      const farmName = document.getElementById("regFarmName").value.trim();
+      if (farmName.length < 2) { showToast("Шаруашылық атауы кемінде 2 таңба болуы керек."); return; }
+      localStorage.setItem("fq_pending_farm_name", farmName);
+      const { data, error } = await sbSignUp({ email:document.getElementById("regEmail").value.trim(), password:document.getElementById("regPass").value, fullName:name });
+      if (error) throw error;
+      if (data.session && data.user) {
+        const { error: profileError } = await supabase.from("profiles").upsert({ id:data.user.id, full_name:name });
+        if (profileError) throw profileError;
+        await sbCreateFarm(farmName); localStorage.removeItem("fq_pending_farm_name"); await loadSupabaseUserSession(data.user);
+      } else { showToast("Тіркелу жасалды. Email-ді растаңыз, содан кейін кіріңіз — шаруашылық автоматты ашылады."); }
+    } catch (err) { showToast(err.message || "Тіркелу қатесі"); }
   });
 
   document.getElementById("enterSandboxBtn").addEventListener("click", enterSandboxMode);
@@ -1648,7 +1672,7 @@ function wireEvents() {
   });
   document.getElementById("conflictsBtn").addEventListener("click", openConflictsModal);
   document.getElementById("logoutBtn").addEventListener("click", async () => {
-    if (state.mode === "cloud" && state.fb) await state.fb.signOut(state.fb.auth);
+    if (state.mode === "cloud" && state.supabaseReady) { const { error } = await sbSignOut(); if (error) showToast(error.message); }
     resetSessionState();
     showAuthScreen();
   });
@@ -1678,4 +1702,4 @@ if (!isNativeCapacitor && "serviceWorker" in navigator) {
 wireEvents();
 applyStaticI18n();
 updateNetworkBadge();
-initFirebaseIfConfigured();
+initSupabase();
