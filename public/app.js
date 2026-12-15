@@ -1430,6 +1430,11 @@ function renderEquipmentPage(root) {
     card.appendChild(meterForm);
 
     if(item.oil_type)card.appendChild(el("p",{class:"muted",text:"Май: "+item.oil_type+" · Аралығы: "+(intervalValue||"—")+" "+equipmentMeterLabel(item.meter_unit)}));
+    const latestService=state.equipmentServiceRecords.filter(r=>r.equipment_id===item.id).sort((x,y)=>String(y.service_date||"").localeCompare(String(x.service_date||"")))[0];
+    if(latestService?.next_service_date){
+      const dateDue=latestService.next_service_date<=localDateISO();
+      card.appendChild(el("div",{class:dateDue?"banner banner-warn":"muted",text:(dateDue?"⚠️ Қызмет көрсету күні келді: ":"Келесі қызмет көрсету күні: ")+latestService.next_service_date}));
+    }
     const serviceBtn=el("button",{type:"button",class:"btn btn-soft",text:"+ Қызмет көрсету жазбасын қосу"});
     const serviceForm=el("form",{class:"form-grid hidden"});
     const serviceType=el("select",{},[
@@ -1465,9 +1470,8 @@ function renderEquipmentPage(root) {
       const record={id:"local_service_"+Date.now(),farm_id:state.farm.id,equipment_id:item.id,user_id:state.user.uid,service_type:serviceType.value,service_date:serviceDate.value,meter_value:Number(meterValue.value),meter_unit:item.meter_unit,cost:cost.value?Number(cost.value):null,parts:parts.value.trim()||null,performed_by:performedBy.value.trim()||null,description:description.value.trim()||null,next_service_meter:nextMeter.value?Number(nextMeter.value):null,next_service_date:nextDate.value||null};
       try{
         if(state.mode==="cloud"){
-          await sbRecordEquipmentService({farmId:state.farm.id,equipmentId:item.id,serviceType:record.service_type,serviceDate:record.service_date,meterValue:record.meter_value,meterUnit:record.meter_unit,cost:record.cost,parts:record.parts,performedBy:record.performed_by,description:record.description,nextServiceMeter:record.next_service_meter,nextServiceDate:record.next_service_date});
-          record.id="service_"+Date.now();
-          if(record.service_type==="oil_change"){item.last_oil_change_meter=record.meter_value;item.last_oil_change_date=record.service_date;}
+          record.id=await sbRecordEquipmentService({farmId:state.farm.id,equipmentId:item.id,serviceType:record.service_type,serviceDate:record.service_date,meterValue:record.meter_value,meterUnit:record.meter_unit,cost:record.cost,parts:record.parts,performedBy:record.performed_by,description:record.description,nextServiceMeter:record.next_service_meter,nextServiceDate:record.next_service_date});
+          if(record.service_type==="oil_change"){item.last_oil_change_meter=record.meter_value;item.last_oil_change_date=record.service_date;if(record.next_service_meter>record.meter_value)item.oil_interval_value=record.next_service_meter-record.meter_value;}
           item.current_meter=Math.max(Number(item.current_meter)||0,record.meter_value);
         }else{
           if(record.service_type==="oil_change"){item.last_oil_change_meter=record.meter_value;item.last_oil_change_date=record.service_date;}
