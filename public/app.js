@@ -1,4 +1,4 @@
-import { supabase, signIn as sbSignIn, signUp as sbSignUp, signOut as sbSignOut, createFarm as sbCreateFarm, createAnimal as sbCreateAnimal, createTask as sbCreateTask, completeTask as sbCompleteTask, listMyFarms, listFarmMembers, listAnimals, listTasks, searchVeterinaryMedicines as sbSearchVeterinaryMedicines } from "./supabase-client.js";
+import { supabase, signIn as sbSignIn, signUp as sbSignUp, signOut as sbSignOut, createFarm as sbCreateFarm, createAnimal as sbCreateAnimal, createTask as sbCreateTask, completeTask as sbCompleteTask, listMyFarms, listFarmMembers, listAnimals, listTasks, listFarmEquipment, listEquipmentServiceRecords, createEquipment as sbCreateEquipment, recordEquipmentService as sbRecordEquipmentService, searchVeterinaryMedicines as sbSearchVeterinaryMedicines } from "./supabase-client.js";
 // FARMER QAZ v2.1 — Production Architecture Frontend
 // Fixes all P0 & P1 audit findings:
 // - P0 #1: Worker task completion field alignment (completedAtMs, updatedAtMs, _syncStatus)
@@ -50,6 +50,7 @@ const I18N = {
     nav_staff: "Қызметкерлер & RBAC",
     nav_reports: "Есептер & CSV",
     nav_medicines: "Дәрілер анықтамалығы",
+    nav_equipment: "Техника",
     addAnimal: "Мал қосу",
     species_cattle: "Ірі қара",
     species_sheep: "Қой",
@@ -110,6 +111,7 @@ const I18N = {
     nav_staff: "Сотрудники и RBAC",
     nav_reports: "Отчёты и CSV",
     nav_medicines: "Справочник препаратов",
+    nav_equipment: "Техника",
     addAnimal: "Добавить животное",
     species_cattle: "Крупный рогатый скот",
     species_sheep: "Овцы",
@@ -151,6 +153,8 @@ let state = {
   animalsCursor: null,
   vetLogs: [],
   tasks: [],
+  equipment: [],
+  equipmentServiceRecords: [],
   members: [],
   outboxCount: 0,
   conflicts: [],
@@ -169,6 +173,8 @@ function resetSessionState() {
   state.animalsCursor = null;
   state.vetLogs = [];
   state.tasks = [];
+  state.equipment = [];
+  state.equipmentServiceRecords = [];
   state.members = [];
   state.outboxCount = 0;
   state.conflicts = [];
@@ -353,6 +359,8 @@ async function persistLocalSnapshot() {
     animals: state.animals,
     vetLogs: state.vetLogs,
     tasks: state.tasks,
+    equipment: state.equipment,
+    equipmentServiceRecords: state.equipmentServiceRecords,
     members: state.members,
     updatedAt: Date.now()
   });
@@ -364,6 +372,8 @@ async function restoreLocalSnapshot(uid, farmId) {
     state.animals = snap.animals || [];
     state.vetLogs = snap.vetLogs || [];
     state.tasks = snap.tasks || [];
+    state.equipment = snap.equipment || [];
+    state.equipmentServiceRecords = snap.equipmentServiceRecords || [];
     state.members = snap.members || [];
   }
 }
@@ -512,9 +522,11 @@ async function loadSupabaseUserSession(user) {
   if (!farms.length && pendingName) { await sbCreateFarm(pendingName); localStorage.removeItem("fq_pending_farm_name"); farms = await listMyFarms(); }
   if (!farms.length) { showAuthScreen(); showToast("Шаруашылық табылмады. Тіркелу бөлімінен шаруашылық ашыңыз."); return; }
   state.farm = { id:farms[0].id, name:farms[0].name }; state.roles = [farms[0].role]; state.memberStatus = farms[0].status;
-  const [animals, tasks, members, vetData] = await Promise.all([listAnimals(state.farm.id), listTasks(state.farm.id), listFarmMembers(state.farm.id), listFarmVetData(state.farm.id)]);
+  const [animals, tasks, members, vetData, equipment, equipmentServiceRecords] = await Promise.all([listAnimals(state.farm.id), listTasks(state.farm.id), listFarmMembers(state.farm.id), listFarmVetData(state.farm.id), listFarmEquipment(state.farm.id), listEquipmentServiceRecords(state.farm.id)]);
   state.animals = animals.map(a => ({ id:a.id, earTag:a.tag_number, species:a.species, sex:a.sex, breed:a.breed, weightKg:a.weight_kg, birthDate:a.birth_date, notes:a.notes, group:a.group_name || null, withdrawalMeatUntil:a.withdrawal_meat_until || null, withdrawalMilkUntil:a.withdrawal_milk_until || null, _syncStatus:"synced" }));
   state.tasks = tasks.map(tk => ({ id:tk.id, title:tk.title, status:tk.status, assignedTo:tk.assigned_to, dueDate:tk.due_date }));
+  state.equipment = equipment || [];
+  state.equipmentServiceRecords = equipmentServiceRecords || [];
   state.members = members.map(m => ({ id:m.user_id, name:m.user_id === user.id ? state.user.name : "Қатысушы", roles:[m.role], status:m.status }));
   state.vetLogs = [
     ...vetData.alerts.map(v => ({ id:v.id, type:"emergency_alert", symptoms:v.symptoms, severity:v.severity, status:v.status, animalId:v.animal_id, animalTag:state.animals.find(x=>x.id===v.animal_id)?.earTag, createdAtMs:new Date(v.created_at).getTime(), _syncStatus:"synced" })),
@@ -577,6 +589,7 @@ function renderNav() {
     { id: "scanner", icon: "⛨", roles: ["owner", "shepherd", "vet"] },
     { id: "vet", icon: "🩺", roles: ["owner", "vet", "shepherd"] },
     { id: "medicines", icon: "💊", roles: ["owner", "vet", "shepherd", "worker"] },
+    { id: "equipment", icon: "🛠️", roles: ["owner", "vet", "shepherd", "worker"] },
     { id: "tasks", icon: "☑", roles: ["owner", "shepherd", "worker"] },
     { id: "staff", icon: "♙", roles: ["owner"] },
     { id: "reports", icon: "▥", roles: ["owner"] }
@@ -610,6 +623,7 @@ function goToPage(pageId) {
   else if (pageId === "scanner") renderScannerPage(root);
   else if (pageId === "vet") renderVetPage(root);
   else if (pageId === "medicines") renderMedicinesPage(root);
+  else if (pageId === "equipment") renderEquipmentPage(root);
   else if (pageId === "tasks") renderTasksPage(root);
   else if (pageId === "staff") renderStaffPage(root);
   else if (pageId === "reports") renderReportsPage(root);
@@ -1269,6 +1283,195 @@ async function renderMedicinesPage(root) {
   form.addEventListener("submit",e=>{e.preventDefault();search();});
   status.addEventListener("change",search);
   await search();
+}
+
+// --- EQUIPMENT: farm equipment register and maintenance reminders ---
+function suggestEquipmentOilInterval(type, engineCc, meterUnit) {
+  if (type === "car" && meterUnit === "km") return 8000;
+  if (type === "motorcycle" && meterUnit === "km" && engineCc > 0) {
+    if (engineCc <= 150) return 1000;
+    if (engineCc <= 400) return 2000;
+    return 3000;
+  }
+  if (["tractor","combine","motoblock","generator"].includes(type) && meterUnit !== "km") return 250;
+  if (["snowmobile","quad"].includes(type) && meterUnit === "km") return 1000;
+  return null;
+}
+
+function equipmentTypeLabel(type) {
+  return ({motorcycle:"Мотоцикл",car:"Көлік",tractor:"Трактор",snowmobile:"Қар көлігі",quad:"Квадроцикл",combine:"Комбайн",motoblock:"Мотоблок",generator:"Генератор",custom:"Басқа техника"})[type] || type;
+}
+
+function equipmentMeterLabel(unit) {
+  return unit === "km" ? "км" : unit === "moto_hours" ? "мото-сағат" : "мотосағат/сағат";
+}
+
+function renderEquipmentPage(root) {
+  root.appendChild(el("div",{class:"page-head"},[
+    el("div",{},[
+      el("h2",{text:t("nav_equipment")}),
+      el("p",{class:"muted",text:"Техниканы тіркеу, жүрісін немесе мотосағатын бақылау және қызмет көрсету тарихын сақтау."})
+    ])
+  ]));
+  root.appendChild(el("div",{class:"banner banner-info",text:"Май ауыстыру аралығы — бастапқы еске салғыш қана. Өндірушінің нақты нұсқаулығы әрқашан басым; ұсынылған аралықты техникаңызға сай тексеріп, өзгертіңіз."}));
+
+  if(hasRole("owner","worker")) {
+    const panel=el("section",{class:"panel"});
+    panel.appendChild(el("h3",{text:"+ Техника қосу"}));
+    const form=el("form",{class:"form-grid"});
+    const name=el("input",{required:"true",minlength:"2",maxlength:"120",placeholder:"Мысалы: HAMER 200"});
+    const type=el("select",{},[
+      el("option",{value:"motorcycle",text:"Мотоцикл"}),
+      el("option",{value:"car",text:"Көлік"}),
+      el("option",{value:"tractor",text:"Трактор"}),
+      el("option",{value:"snowmobile",text:"Қар көлігі"}),
+      el("option",{value:"quad",text:"Квадроцикл"}),
+      el("option",{value:"combine",text:"Комбайн"}),
+      el("option",{value:"motoblock",text:"Мотоблок"}),
+      el("option",{value:"generator",text:"Генератор"}),
+      el("option",{value:"custom",text:"Басқа техника"})
+    ]);
+    const brand=el("input",{placeholder:"Маркасы"});
+    const model=el("input",{placeholder:"Моделі"});
+    const year=el("input",{type:"number",min:"1950",max:"2100",placeholder:"Шыққан жылы"});
+    const cc=el("input",{type:"number",min:"1",max:"100000",placeholder:"Қозғалтқыш көлемі (см³)"});
+    const unit=el("select",{},[
+      el("option",{value:"km",text:"Километр (км)"}),
+      el("option",{value:"moto_hours",text:"Мото-сағат"}),
+      el("option",{value:"engine_hours",text:"Қозғалтқыш сағаты"})
+    ]);
+    const current=el("input",{type:"number",min:"0",step:"0.1",value:"0"});
+    const oil=el("input",{placeholder:"Май түрі / тұтқырлығы"});
+    const interval=el("input",{type:"number",min:"1",step:"0.1",placeholder:"Май ауыстыру аралығы"});
+    const lastOil=el("input",{type:"number",min:"0",step:"0.1",placeholder:"Соңғы май ауыстырғандағы көрсеткіш"});
+    const lastDate=el("input",{type:"date"});
+    const notes=el("textarea",{rows:"2",placeholder:"Ескертпе"});
+    const suggestion=el("div",{class:"muted",text:"Техника түрі мен қозғалтқыш көлемін таңдағанда бастапқы еске салғыш ұсынысы көрсетіледі."});
+    const updateSuggestion=()=>{
+      const recommended=suggestEquipmentOilInterval(type.value,Number(cc.value),unit.value);
+      if(recommended){
+        suggestion.textContent="Бастапқы ұсыныс: "+recommended.toLocaleString("ru-RU")+" "+equipmentMeterLabel(unit.value)+". Бұл әмбебап норма емес — өндіруші нұсқаулығымен салыстырыңыз.";
+        if(!interval.value)interval.value=String(recommended);
+      }else suggestion.textContent="Нақты аралықты өндіруші нұсқаулығынан енгізіңіз.";
+    };
+    type.addEventListener("change",updateSuggestion);cc.addEventListener("input",updateSuggestion);unit.addEventListener("change",updateSuggestion);
+    form.appendChild(fieldWrap("Техника атауы *",name,true));
+    form.appendChild(fieldWrap("Техника түрі",type));
+    form.appendChild(fieldWrap("Маркасы",brand));form.appendChild(fieldWrap("Моделі",model));
+    form.appendChild(fieldWrap("Шыққан жылы",year));form.appendChild(fieldWrap("Қозғалтқыш көлемі (см³)",cc));
+    form.appendChild(fieldWrap("Есептегіш бірлігі",unit));form.appendChild(fieldWrap("Қазіргі көрсеткіш",current));
+    form.appendChild(fieldWrap("Қолданылатын май",oil));form.appendChild(fieldWrap("Май ауыстыру аралығы",interval));
+    form.appendChild(fieldWrap("Соңғы май ауыстыру көрсеткіші",lastOil));form.appendChild(fieldWrap("Соңғы ауыстырған күні",lastDate));
+    form.appendChild(fieldWrap("Ескертпе",notes,true));form.appendChild(el("div",{class:"field full"},[suggestion]));
+    const save=el("button",{type:"submit",class:"btn btn-primary",text:"Техниканы сақтау"});
+    form.appendChild(el("div",{class:"field full"},[save]));
+    form.addEventListener("submit",async ev=>{
+      ev.preventDefault();
+      if(state.mode==="cloud"&&!navigator.onLine){showToast("Техниканы сақтау үшін интернет қажет. Офлайн синхрондау осы модульдің келесі кезеңінде қосылады.");return;}
+      save.disabled=true;
+      const payload={
+        name:name.value.trim(),equipment_type:type.value,brand:brand.value.trim()||null,model:model.value.trim()||null,
+        production_year:year.value?Number(year.value):null,engine_volume_cc:cc.value?Number(cc.value):null,
+        meter_unit:unit.value,current_meter:Number(current.value)||0,oil_type:oil.value.trim()||null,
+        oil_interval_value:interval.value?Number(interval.value):null,last_oil_change_meter:lastOil.value?Number(lastOil.value):null,
+        last_oil_change_date:lastDate.value||null,notes:notes.value.trim()||null,is_active:true
+      };
+      try{
+        if(state.mode==="cloud"){
+          const row=await sbCreateEquipment({farmId:state.farm.id,name:payload.name,equipmentType:payload.equipment_type,brand:payload.brand,model:payload.model,productionYear:payload.production_year,engineVolumeCc:payload.engine_volume_cc,meterUnit:payload.meter_unit,currentMeter:payload.current_meter,oilType:payload.oil_type,oilIntervalValue:payload.oil_interval_value,lastOilChangeMeter:payload.last_oil_change_meter,lastOilChangeDate:payload.last_oil_change_date,notes:payload.notes});
+          state.equipment.unshift(row);
+        }else{
+          payload.id="local_equipment_"+Date.now();payload.farm_id=state.farm.id;payload.user_id=state.user.uid;payload.created_at=new Date().toISOString();
+          state.equipment.unshift(payload);
+        }
+        await persistLocalSnapshot();showToast("Техника сақталды.");goToPage("equipment");
+      }catch(err){showToast("Техника сақтау қатесі: "+(err.message||"Белгісіз қате"));}
+      finally{save.disabled=false;}
+    });
+    panel.appendChild(form);root.appendChild(panel);
+  }
+
+  const list=el("div",{class:"panel"});
+  list.appendChild(el("h3",{text:"Менің техникам / Шаруашылық техникасы"}));
+  if(!state.equipment.length)list.appendChild(el("div",{class:"empty-state",text:"Әзірге техника тіркелмеген. Жоғарыдағы батырма арқылы техника қосыңыз."}));
+  for(const item of state.equipment){
+    const intervalValue=Number(item.oil_interval_value)||0;
+    const lastValue=item.last_oil_change_meter===null||item.last_oil_change_meter===undefined?null:Number(item.last_oil_change_meter);
+    const nextValue=intervalValue>0&&lastValue!==null?lastValue+intervalValue:null;
+    const currentValue=Number(item.current_meter)||0;
+    const due=nextValue===null?null:nextValue-currentValue;
+    const dueText=due===null?"Май ауыстыру есебі үшін соңғы көрсеткіш пен аралықты енгізіңіз.":due<=0?"⚠️ Май ауыстыру мерзімі келді ("+Math.abs(due).toLocaleString("ru-RU")+" "+equipmentMeterLabel(item.meter_unit)+" өтіп кетті)": "Келесі май ауыстыру: "+nextValue.toLocaleString("ru-RU")+" "+equipmentMeterLabel(item.meter_unit)+" · Қалды: "+due.toLocaleString("ru-RU");
+    const card=el("article",{class:"card",style:"margin-bottom:12px"});
+    card.appendChild(el("div",{class:"panel-head"},[
+      el("div",{},[
+        el("h3",{text:item.name}),
+        el("div",{class:"muted",text:[equipmentTypeLabel(item.equipment_type),item.brand,item.model,item.engine_volume_cc?item.engine_volume_cc+" см³":null].filter(Boolean).join(" · ")})
+      ]),
+      el("span",{class:"badge",text:Number.isFinite(currentValue)?currentValue.toLocaleString("ru-RU")+" "+equipmentMeterLabel(item.meter_unit):"—"})
+    ]));
+    card.appendChild(el("div",{class:due!==null&&due<=0?"banner banner-warn":"banner banner-info",text:dueText}));
+    if(item.oil_type)card.appendChild(el("p",{class:"muted",text:"Май: "+item.oil_type+" · Аралығы: "+(intervalValue||"—")+" "+equipmentMeterLabel(item.meter_unit)}));
+    const serviceBtn=el("button",{type:"button",class:"btn btn-soft",text:"+ Қызмет көрсету жазбасын қосу"});
+    const serviceForm=el("form",{class:"form-grid hidden"});
+    const serviceType=el("select",{},[
+      el("option",{value:"oil_change",text:"Май ауыстыру"}),
+      el("option",{value:"filter_change",text:"Сүзгі ауыстыру"}),
+      el("option",{value:"inspection",text:"Тексеру"}),
+      el("option",{value:"repair",text:"Жөндеу"}),
+      el("option",{value:"tires",text:"Дөңгелек / шина"}),
+      el("option",{value:"other",text:"Басқа қызмет"})
+    ]);
+    const serviceDate=el("input",{type:"date",required:"true",value:localDateISO()});
+    const meterValue=el("input",{type:"number",min:"0",step:"0.1",required:"true",value:String(currentValue)});
+    const cost=el("input",{type:"number",min:"0",step:"0.01",placeholder:"Құны (₸)"});
+    const parts=el("input",{placeholder:"Ауыстырылған бөлшектер"});
+    const performedBy=el("input",{placeholder:"Кім орындады"});
+    const description=el("textarea",{rows:"2",placeholder:"Жұмыс сипаттамасы"});
+    const nextMeter=el("input",{type:"number",min:"0",step:"0.1",placeholder:"Келесі қызмет көрсеткіш (міндетті емес)"});
+    const nextDate=el("input",{type:"date"});
+    const updateNext=()=>{if(serviceType.value==="oil_change"&&intervalValue>0&&!nextMeter.value)nextMeter.value=String((Number(meterValue.value)||0)+intervalValue);};
+    serviceType.addEventListener("change",updateNext);meterValue.addEventListener("input",updateNext);updateNext();
+    serviceForm.appendChild(fieldWrap("Қызмет түрі",serviceType));serviceForm.appendChild(fieldWrap("Күні",serviceDate));
+    serviceForm.appendChild(fieldWrap("Көрсеткіш ("+equipmentMeterLabel(item.meter_unit)+")",meterValue));
+    serviceForm.appendChild(fieldWrap("Құны (₸)",cost));serviceForm.appendChild(fieldWrap("Бөлшектер",parts));
+    serviceForm.appendChild(fieldWrap("Орындаған",performedBy));serviceForm.appendChild(fieldWrap("Сипаттама",description,true));
+    serviceForm.appendChild(fieldWrap("Келесі қызмет көрсеткіші",nextMeter));serviceForm.appendChild(fieldWrap("Келесі қызмет күні",nextDate));
+    const saveService=el("button",{type:"submit",class:"btn btn-primary",text:"Жазбаны сақтау"});
+    serviceForm.appendChild(el("div",{class:"field full"},[saveService]));
+    serviceBtn.addEventListener("click",()=>serviceForm.classList.toggle("hidden"));
+    serviceForm.addEventListener("submit",async ev=>{
+      ev.preventDefault();
+      if(state.mode==="cloud"&&!navigator.onLine){showToast("Қызмет жазбасын сақтау үшін интернет қажет.");return;}
+      saveService.disabled=true;
+      const record={id:"local_service_"+Date.now(),farm_id:state.farm.id,equipment_id:item.id,user_id:state.user.uid,service_type:serviceType.value,service_date:serviceDate.value,meter_value:Number(meterValue.value),meter_unit:item.meter_unit,cost:cost.value?Number(cost.value):null,parts:parts.value.trim()||null,performed_by:performedBy.value.trim()||null,description:description.value.trim()||null,next_service_meter:nextMeter.value?Number(nextMeter.value):null,next_service_date:nextDate.value||null};
+      try{
+        if(state.mode==="cloud"){
+          await sbRecordEquipmentService({farmId:state.farm.id,equipmentId:item.id,serviceType:record.service_type,serviceDate:record.service_date,meterValue:record.meter_value,meterUnit:record.meter_unit,cost:record.cost,parts:record.parts,performedBy:record.performed_by,description:record.description,nextServiceMeter:record.next_service_meter,nextServiceDate:record.next_service_date});
+          record.id="service_"+Date.now();
+          if(record.service_type==="oil_change"){item.last_oil_change_meter=record.meter_value;item.last_oil_change_date=record.service_date;}
+          item.current_meter=Math.max(Number(item.current_meter)||0,record.meter_value);
+        }else{
+          if(record.service_type==="oil_change"){item.last_oil_change_meter=record.meter_value;item.last_oil_change_date=record.service_date;}
+          item.current_meter=Math.max(Number(item.current_meter)||0,record.meter_value);
+        }
+        state.equipmentServiceRecords.unshift(record);await persistLocalSnapshot();showToast("Қызмет көрсету тарихы сақталды.");goToPage("equipment");
+      }catch(err){showToast("Қызмет жазбасы сақталмады: "+(err.message||"Белгісіз қате"));}
+      finally{saveService.disabled=false;}
+    });
+    card.appendChild(serviceBtn);card.appendChild(serviceForm);
+    const history=state.equipmentServiceRecords.filter(r=>r.equipment_id===item.id).slice(0,5);
+    if(history.length){
+      card.appendChild(el("h4",{text:"Соңғы қызмет көрсету тарихы"}));
+      history.forEach(r=>card.appendChild(el("div",{class:"list-item"},[
+        el("div",{class:"list-main"},[
+          el("strong",{text:({oil_change:"Май ауыстыру",filter_change:"Сүзгі ауыстыру",inspection:"Тексеру",repair:"Жөндеу",tires:"Дөңгелек / шина",other:"Басқа"})[r.service_type]||r.service_type}),
+          el("div",{class:"muted",text:r.service_date+" · "+r.meter_value+" "+equipmentMeterLabel(r.meter_unit)+(r.cost?" · "+r.cost+" ₸":"")})
+        ])
+      ])));
+    }
+    list.appendChild(card);
+  }
+  root.appendChild(list);
 }
 
 // --- PAGE 6: TASKS (P0 #1 completedAtMs Alignment + P1 #7 Proper Assignee Selection) ---
