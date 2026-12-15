@@ -75,6 +75,34 @@ test("Offline local database remains available for local sandbox mode", () => {
   assert.match(app, /async function enterSandboxMode/);
 });
 
+test("Veterinary page uses Supabase for emergency alerts, treatments and vaccinations", () => {
+  const vetPage = app.slice(app.indexOf("function renderVetPage"), app.indexOf("// --- PAGE 6: TASKS"));
+  assert.match(vetPage, /sbCreateVetEmergencyAlert/);
+  assert.match(vetPage, /sbCreateTreatment/);
+  assert.match(vetPage, /sbRecordGroupTreatment/);
+  assert.match(vetPage, /sbCreateVaccination/);
+  assert.doesNotMatch(vetPage, /state\.fb|enqueueOutbox/);
+});
+
+test("Veterinary data is loaded into the authenticated farm session", () => {
+  assert.match(app, /listFarmVetData\(state\.farm\.id\)/);
+  assert.match(app, /type:"emergency_alert"/);
+  assert.match(app, /type:"vaccination"/);
+  assert.match(client, /from\("vet_emergency_alerts"\)/);
+});
+
+test("Group treatment is processed by a role-checked Supabase RPC", () => {
+  assert.match(client, /rpc\("record_group_treatment"/);
+  assert.match(app, /sbRecordGroupTreatment/);
+});
+
+test("Animal groups and withdrawal periods persist in Supabase", () => {
+  assert.match(client, /group_name: groupName/);
+  assert.match(app, /group:a\.group_name/);
+  assert.match(client, /withdrawal_meat_until/);
+  assert.match(client, /withdrawal_milk_until/);
+});
+
 test("The app identifies the current partial Supabase migration honestly", () => {
   assert.match(html, /supabaseMigrationBanner/);
   assert.match(app, /SUPABASE/);
