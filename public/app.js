@@ -1,4 +1,4 @@
-import { supabase, signIn as sbSignIn, signUp as sbSignUp, signOut as sbSignOut, createFarm as sbCreateFarm, createAnimal as sbCreateAnimal, createTask as sbCreateTask, completeTask as sbCompleteTask, listMyFarms, listFarmMembers, listAnimals, listTasks, listFarmEquipment, listEquipmentServiceRecords, createEquipment as sbCreateEquipment, recordEquipmentService as sbRecordEquipmentService, updateEquipmentMeter as sbUpdateEquipmentMeter, searchVeterinaryMedicines as sbSearchVeterinaryMedicines } from "./supabase-client.js";
+import { supabase, signIn as sbSignIn, signUp as sbSignUp, verifyPhoneOtp as sbVerifyPhoneOtp, signOut as sbSignOut, createFarm as sbCreateFarm, createAnimal as sbCreateAnimal, createTask as sbCreateTask, completeTask as sbCompleteTask, listMyFarms, listFarmMembers, listAnimals, listTasks, listFarmEquipment, listEquipmentServiceRecords, createEquipment as sbCreateEquipment, recordEquipmentService as sbRecordEquipmentService, updateEquipmentMeter as sbUpdateEquipmentMeter, searchVeterinaryMedicines as sbSearchVeterinaryMedicines } from "./supabase-client.js";
 // FARMER QAZ v2.1 — Production Architecture Frontend
 // Fixes all P0 & P1 audit findings:
 // - P0 #1: Worker task completion field alignment (completedAtMs, updatedAtMs, _syncStatus)
@@ -19,7 +19,9 @@ const I18N = {
     configureBtn: "Баптау",
     loginTab: "Кіру",
     registerTab: "Тіркелу",
-    emailLabel: "Электрондық пошта",
+    phoneLabel: "Телефон нөмірі",
+    otpLabel: "SMS растау коды",
+    verifyPhoneBtn: "Нөмірді растау",
     passLabel: "Құпиясөз",
     loginBtn: "Жүйеге кіру",
     fullNameLabel: "Аты-жөні",
@@ -82,7 +84,9 @@ const I18N = {
     configureBtn: "Настроить",
     loginTab: "Вход",
     registerTab: "Регистрация",
-    emailLabel: "Электронная почта",
+    phoneLabel: "Номер телефона",
+    otpLabel: "Код подтверждения из SMS",
+    verifyPhoneBtn: "Подтвердить номер",
     passLabel: "Пароль",
     loginBtn: "Войти",
     fullNameLabel: "ФИО",
@@ -251,6 +255,17 @@ function authErrorMessage(err, sessionError = false) {
   return sessionError
     ? (ru ? "Вход выполнен, но данные хозяйства не загрузились. Проверьте доступ и интернет, затем повторите." : "Кіру орындалды, бірақ шаруашылық деректері жүктелмеді. Рұқсат пен интернетті тексеріп, қайталаңыз.")
     : (ru ? "Не удалось войти. Проверьте данные и соединение." : "Кіру сәтсіз. Мәліметтер мен интернет байланысын тексеріңіз.");
+}
+
+
+function normalizeAuthPhone(value) {
+  let phone = String(value || "").trim().replace(/[\\s()-]/g, "");
+  if (/^8\\d{10}$/.test(phone)) phone = "+7" + phone.slice(1);
+  else if (/^7\\d{10}$/.test(phone)) phone = "+" + phone;
+  if (!/^\\+[1-9]\\d{7,14}$/.test(phone)) {
+    throw new Error(state.lang === "ru" ? "Введите номер в международном формате, например +7 701 123 45 67." : "Нөмірді халықаралық форматта енгізіңіз. Мысалы: +7 701 123 45 67.");
+  }
+  return phone;
 }
 
 function showToast(msg) {
@@ -1927,31 +1942,58 @@ function wireEvents() {
     const originalLabel = submitButton?.textContent;
     if (submitButton) { submitButton.disabled = true; submitButton.textContent = state.lang === "ru" ? "Вход..." : "Кіру..."; }
     try {
-      const { error } = await sbSignIn({ email:document.getElementById("loginEmail").value.trim(), password:document.getElementById("loginPass").value }); if (error) throw error;
-    } catch (err) {
-      showToast(authErrorMessage(err));
-    } finally {
-      if (submitButton) { submitButton.disabled = false; if (originalLabel) submitButton.textContent = originalLabel; }
-    }
+      const phone = normalizeAuthPhone(document.getElementById("loginPhone").value);
+      const { error } = await sbSignIn({ phone, password:document.getElementById("loginPass").value });
+      if (error) throw error;
+    } catch (err) { showToast(authErrorMessage(err)); }
+    finally { if (submitButton) { submitButton.disabled = false; if (originalLabel) submitButton.textContent = originalLabel; } }
   });
 
   document.getElementById("registerForm").addEventListener("submit", async (e) => {
     e.preventDefault();
     if (!state.supabaseReady) { showToast("Supabase қосылымы дайын емес."); return; }
+    const submitButton = e.submitter || document.querySelector('#registerForm button[type="submit"]');
+    if (submitButton) submitButton.disabled = true;
     try {
       const name = document.getElementById("regName").value.trim();
-      if (document.getElementById("regMode").value !== "create_farm") { showToast("Шақыру арқылы қосылу келесі кезеңде қосылады. Жаңа шаруашылық ашуды таңдаңыз."); return; }
+      const phone = normalizeAuthPhone(document.getElementById("regPhone").value);
+      if (document.getElementById("regMode").value !== "create_farm") { showToast("Шақыру арқылы қосылу әзірге толық қосылмаған. Жаңа шаруашылық ашуды таңдаңыз."); return; }
       const farmName = document.getElementById("regFarmName").value.trim();
       if (farmName.length < 2) { showToast("Шаруашылық атауы кемінде 2 таңба болуы керек."); return; }
       localStorage.setItem("fq_pending_farm_name", farmName);
-      const { data, error } = await sbSignUp({ email:document.getElementById("regEmail").value.trim(), password:document.getElementById("regPass").value, fullName:name, farmName:farmName });
+      localStorage.setItem("fq_pending_phone", phone);
+      const { data, error } = await sbSignUp({ phone, password:document.getElementById("regPass").value, fullName:name, farmName });
       if (error) throw error;
       if (data.session && data.user) {
         const { error: profileError } = await supabase.from("profiles").upsert({ id:data.user.id, full_name:name });
         if (profileError) throw profileError;
-        // Pending farm creation is handled once by the auth-state listener.
-      } else { showToast("Тіркелу жасалды. Email-ді растаңыз, содан кейін кіріңіз — шаруашылық автоматты ашылады."); }
-    } catch (err) { localStorage.removeItem("fq_pending_farm_name"); showToast(authErrorMessage(err)); }
+        document.getElementById("phoneOtpForm").classList.add("hidden");
+      } else {
+        document.getElementById("loginForm").classList.add("hidden");
+        document.getElementById("registerForm").classList.add("hidden");
+        document.getElementById("phoneOtpForm").classList.remove("hidden");
+        showToast(state.lang === "ru" ? "Введите 6-значный код из SMS для подтверждения номера." : "Нөмірді растау үшін SMS арқылы келген 6 таңбалы кодты енгізіңіз.");
+      }
+    } catch (err) { localStorage.removeItem("fq_pending_farm_name"); localStorage.removeItem("fq_pending_phone"); showToast(authErrorMessage(err)); }
+    finally { if (submitButton) submitButton.disabled = false; }
+  });
+
+  document.getElementById("phoneOtpForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const phone = localStorage.getItem("fq_pending_phone");
+    const token = document.getElementById("phoneOtpCode").value.trim();
+    if (!phone) { showToast(state.lang === "ru" ? "Сначала зарегистрируйте номер телефона." : "Алдымен телефон нөмірін тіркеңіз."); return; }
+    const submitButton = e.submitter || document.querySelector('#phoneOtpForm button[type="submit"]');
+    if (submitButton) submitButton.disabled = true;
+    try {
+      const { data, error } = await sbVerifyPhoneOtp({ phone, token });
+      if (error) throw error;
+      if (data.user) await supabase.from("profiles").upsert({ id:data.user.id, full_name:data.user.user_metadata?.full_name || "" });
+      localStorage.removeItem("fq_pending_phone");
+      document.getElementById("phoneOtpForm").classList.add("hidden");
+      showToast(state.lang === "ru" ? "Номер подтверждён. Загружаем хозяйство..." : "Телефон расталды. Шаруашылық жүктелуде...");
+    } catch (err) { showToast(authErrorMessage(err)); }
+    finally { if (submitButton) submitButton.disabled = false; }
   });
 
   document.getElementById("enterSandboxBtn").addEventListener("click", enterSandboxMode);
