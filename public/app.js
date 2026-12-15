@@ -490,7 +490,7 @@ function startOutboxRetryScheduler() {
   }, 10000);
 }
 
-// --- FIREBASE LOADER ---
+// --- SUPABASE AUTH + SESSION ---
 async function initSupabase() {
   state.supabaseReady = true;
   document.getElementById("configWarningBanner")?.classList.add("hidden");
@@ -506,7 +506,7 @@ async function loadSupabaseUserSession(user) {
   const { error: profileError } = await supabase.from("profiles").upsert({ id:user.id, full_name:state.user.name });
   if (profileError) throw profileError;
   let farms = await listMyFarms();
-  const pendingName = localStorage.getItem("fq_pending_farm_name");
+  const pendingName = localStorage.getItem("fq_pending_farm_name") || user.user_metadata?.farm_name || "";
   if (!farms.length && pendingName) { await sbCreateFarm(pendingName); localStorage.removeItem("fq_pending_farm_name"); farms = await listMyFarms(); }
   if (!farms.length) { showAuthScreen(); showToast("Шаруашылық табылмады. Тіркелу бөлімінен шаруашылық ашыңыз."); return; }
   state.farm = { id:farms[0].id, name:farms[0].name }; state.roles = [farms[0].role]; state.memberStatus = farms[0].status;
@@ -1510,7 +1510,7 @@ function wireEvents() {
       const farmName = document.getElementById("regFarmName").value.trim();
       if (farmName.length < 2) { showToast("Шаруашылық атауы кемінде 2 таңба болуы керек."); return; }
       localStorage.setItem("fq_pending_farm_name", farmName);
-      const { data, error } = await sbSignUp({ email:document.getElementById("regEmail").value.trim(), password:document.getElementById("regPass").value, fullName:name });
+      const { data, error } = await sbSignUp({ email:document.getElementById("regEmail").value.trim(), password:document.getElementById("regPass").value, fullName:name, farmName:farmName });
       if (error) throw error;
       if (data.session && data.user) {
         const { error: profileError } = await supabase.from("profiles").upsert({ id:data.user.id, full_name:name });
