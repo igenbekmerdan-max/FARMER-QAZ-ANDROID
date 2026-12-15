@@ -13,6 +13,19 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
   }
 });
 
+function localISODate(date = new Date()) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function localISODateAfterDays(days) {
+  const date = new Date();
+  date.setDate(date.getDate() + Number(days || 0));
+  return localISODate(date);
+}
+
 async function requireUser() {
   const { data, error } = await supabase.auth.getUser();
   if (error) throw error;
@@ -266,10 +279,10 @@ export async function listAnimalHealthRecords(farmId, animalId) {
 }
 
 
-export async function createTreatment({ farmId, animalId, medicine, dosage, batchNumber, expiryDate, vetName, meatDays = 0, milkDays = 0, notes = null, diagnosis = null, treatedOn = new Date().toISOString().slice(0,10) }) {
+export async function createTreatment({ farmId, animalId, medicine, dosage, batchNumber, expiryDate, vetName, meatDays = 0, milkDays = 0, notes = null, diagnosis = null, treatedOn = localISODate() }) {
   const user = await requireUser();
-  const meatUntil = Number(meatDays) > 0 ? new Date(Date.now() + Number(meatDays) * 86400000).toISOString().slice(0,10) : null;
-  const milkUntil = Number(milkDays) > 0 ? new Date(Date.now() + Number(milkDays) * 86400000).toISOString().slice(0,10) : null;
+  const meatUntil = Number(meatDays) > 0 ? localISODateAfterDays(meatDays) : null;
+  const milkUntil = Number(milkDays) > 0 ? localISODateAfterDays(milkDays) : null;
   const { data, error } = await supabase.from("treatments").insert({
     farm_id:farmId, user_id:user.id, animal_id:animalId, diagnosis, medicine:medicine.trim(),
     dosage:dosage.trim(), treated_on:treatedOn, notes, batch_number:batchNumber.trim(),
