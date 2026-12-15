@@ -107,6 +107,28 @@ test("The app identifies the current partial Supabase migration honestly", () =>
   assert.match(app, /SUPABASE/);
 });
 
+
+test("Veterinary medicine directory is available as a separate searchable app page", () => {
+  assert.match(app, /id: "medicines", icon: "💊"/);
+  assert.match(app, /pageId === "medicines"\) renderMedicinesPage/);
+  assert.match(app, /sbSearchVeterinaryMedicines/);
+  assert.match(app, /function renderMedicinesPage/);
+});
+
+test("Medicine directory reads Kazakhstan veterinary registry data and preserves source attribution", () => {
+  assert.match(client, /https:\/\/galen\.kz\/data\/v1\/products\.json/);
+  assert.match(client, /ru_number/);
+  assert.match(client, /active_substance/);
+  assert.match(client, /CC BY 4\.0/);
+});
+
+test("Medicine directory does not invent dosage or withdrawal periods absent from the source", () => {
+  assert.match(client, /dosage_instructions:\s*""/);
+  assert.match(client, /meat_withdrawal_days:\s*null/);
+  assert.match(client, /milk_withdrawal_days:\s*null/);
+  assert.match(client, /Дозалау және каренция мерзімі ашық реестр жиынтығында жарияланбаған/);
+});
+
 const passed = results.filter((result) => result.status === "PASS").length;
 const failed = results.length - passed;
 console.log(JSON.stringify({ total: results.length, passed, failed, results }, null, 2));
