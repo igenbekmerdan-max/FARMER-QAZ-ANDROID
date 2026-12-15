@@ -1,4 +1,4 @@
-import { supabase, signIn as sbSignIn, signUp as sbSignUp, signOut as sbSignOut, createFarm as sbCreateFarm, listMyFarms, listAnimals, listTasks } from "./supabase-client.js";
+import { supabase, signIn as sbSignIn, signUp as sbSignUp, signOut as sbSignOut, createFarm as sbCreateFarm, createAnimal as sbCreateAnimal, createTask as sbCreateTask, listMyFarms, listAnimals, listTasks } from "./supabase-client.js";
 // FARMER QAZ v2.1 — Production Architecture Frontend
 // Fixes all P0 & P1 audit findings:
 // - P0 #1: Worker task completion field alignment (completedAtMs, updatedAtMs, _syncStatus)
@@ -879,32 +879,15 @@ function openAnimalFormModal(prefill = {}) {
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const id = `an_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    const record = {
-      id,
-      earTag: earIn.value.trim() || null,
-      species: spSel.value || null,
-      breed: breedIn.value.trim() || null,
-      sex: sexSel.value || null,
-      weightKg: weightIn.value ? Number(weightIn.value) : null,
-      birthDate: birthIn.value || null,
-      group: groupIn.value.trim() || null,
-      withdrawalMeatUntil: null,
-      withdrawalMilkUntil: null,
-      aiSuggested: prefill.aiSuggested || null,
-      farmerConfirmed: { confirmedBy: state.user.uid, confirmedAt: new Date().toISOString() },
-      _syncStatus: state.mode === "cloud" ? "queued" : "local",
-      createdAtMs: Date.now(),
-      updatedAtMs: Date.now()
-    };
-    state.animals.unshift(record);
-    await persistLocalSnapshot();
-    if (state.mode === "cloud") {
-      await enqueueOutbox("animals", id, record);
-    }
-    closeModal("dynamicModal");
-    showToast("Мал карточкасы сақталды");
-    goToPage(state.page);
+    const now = Date.now();
+    const record = { id:"an_" + now, earTag:earIn.value.trim() || null, species:spSel.value, breed:breedIn.value.trim() || null, sex:sexSel.value || "unknown", weightKg:weightIn.value ? Number(weightIn.value) : null, birthDate:birthIn.value || null, group:groupIn.value.trim() || null, withdrawalMeatUntil:null, withdrawalMilkUntil:null, _syncStatus:state.mode === "cloud" ? "synced" : "local", createdAtMs:now, updatedAtMs:now };
+    try {
+      if (state.mode === "cloud") {
+        const saved = await sbCreateAnimal({ farmId:state.farm.id, tagNumber:record.earTag, species:record.species, sex:record.sex, breed:record.breed, birthDate:record.birthDate, weightKg:record.weightKg, notes:record.group ? "Тобы: " + record.group : null });
+        record.id = saved.id; record.createdAtMs = new Date(saved.created_at).getTime(); record.updatedAtMs = new Date(saved.updated_at).getTime();
+      }
+      state.animals.unshift(record); await persistLocalSnapshot(); closeModal("dynamicModal"); showToast("Мал карточкасы сақталды"); goToPage(state.page);
+    } catch (err) { showToast(err.message || "Малды сақтау қатесі"); }
   });
 
   body.appendChild(form);
@@ -1424,26 +1407,15 @@ function openTaskCreateModal() {
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     const chosen = activeMembers.find((m) => m.id === assigneeSel.value);
-    const id = `task_${Date.now()}`;
-    const nowMs = Date.now();
-    const task = {
-      id,
-      title: titleIn.value.trim(),
-      status: "open",
-      assignedTo: assigneeSel.value,
-      assignedToName: chosen ? chosen.name : assigneeSel.value,
-      dueDate: dueIn.value || null,
-      createdBy: state.user.uid,
-      photoProofUrl: null,
-      createdAtMs: nowMs,
-      updatedAtMs: nowMs
-    };
-    state.tasks.unshift(task);
-    await persistLocalSnapshot();
-    if (state.mode === "cloud") await enqueueOutbox("tasks", id, task);
-    closeModal("dynamicModal");
-    showToast(`Тапсырма ${task.assignedToName} атына тағайындалды`);
-    goToPage("tasks");
+    const now = Date.now();
+    try {
+      let task;
+      if (state.mode === "cloud") {
+        const saved = await sbCreateTask({ farmId:state.farm.id, title:titleIn.value.trim(), assignedTo:assigneeSel.value, dueDate:dueIn.value || null });
+        task = { id:saved.id, title:saved.title, status:saved.status, assignedTo:saved.assigned_to, assignedToName:chosen ? chosen.name : saved.assigned_to, dueDate:saved.due_date, createdBy:saved.created_by, createdAtMs:new Date(saved.created_at).getTime(), updatedAtMs:new Date(saved.updated_at).getTime(), _syncStatus:"synced" };
+      } else { task = { id:"task_" + now, title:titleIn.value.trim(), status:"open", assignedTo:assigneeSel.value, assignedToName:chosen ? chosen.name : assigneeSel.value, dueDate:dueIn.value || null, createdBy:state.user.uid, createdAtMs:now, updatedAtMs:now }; }
+      state.tasks.unshift(task); await persistLocalSnapshot(); closeModal("dynamicModal"); showToast("Тапсырма тағайындалды"); goToPage("tasks");
+    } catch (err) { showToast(err.message || "Тапсырманы сақтау қатесі"); }
   });
 
   body.appendChild(form);
@@ -1660,7 +1632,7 @@ function wireEvents() {
       if (data.session && data.user) {
         const { error: profileError } = await supabase.from("profiles").upsert({ id:data.user.id, full_name:name });
         if (profileError) throw profileError;
-        await sbCreateFarm(farmName); localStorage.removeItem("fq_pending_farm_name"); await loadSupabaseUserSession(data.user);
+        // Pending farm creation is handled once by the auth-state listener.
       } else { showToast("Тіркелу жасалды. Email-ді растаңыз, содан кейін кіріңіз — шаруашылық автоматты ашылады."); }
     } catch (err) { showToast(err.message || "Тіркелу қатесі"); }
   });
