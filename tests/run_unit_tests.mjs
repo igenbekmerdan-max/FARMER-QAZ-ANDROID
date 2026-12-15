@@ -133,3 +133,14 @@ const passed = results.filter((result) => result.status === "PASS").length;
 const failed = results.length - passed;
 console.log(JSON.stringify({ total: results.length, passed, failed, results }, null, 2));
 if (failed) process.exit(1);
+
+
+test("Veterinary registry catalog is cached on-device for offline medicine lookup", () => {
+  assert.match(client, /VETERINARY_REGISTRY_CACHE_KEY/);
+  assert.match(client, /readCachedVeterinaryRegistry/);
+  assert.match(client, /saveCachedVeterinaryRegistry/);
+  assert.match(client, /if\(cached\)\{veterinaryRegistryCache=cached;return cached;\}/);
+  const medicinePage = app.slice(app.indexOf("async function renderMedicinesPage"), app.indexOf("// --- PAGE 6: TASKS"));
+  assert.doesNotMatch(medicinePage, /state\.mode!==["']cloud["']/);
+  assert.match(medicinePage, /соңғы сақталған нұсқасы ізделеді/);
+});
