@@ -163,6 +163,29 @@ test("Equipment data is included in the local snapshot for offline sandbox use",
   assert.match(app, /state\.equipment = snap\.equipment \|\| \[\]/);
 });
 
+
+const equipmentMigration = fs.readFileSync(path.join(root, "supabase/migrations/20261215170000_equipment_maintenance_module.sql"), "utf8");
+const equipmentAccessMigration = fs.readFileSync(path.join(root, "supabase/migrations/20261215173000_equipment_member_owned_records.sql"), "utf8");
+
+test("Equipment rows are farm-scoped and protected by RLS", () => {
+  assert.match(equipmentMigration, /alter table public\.equipment enable row level security/);
+  assert.match(equipmentMigration, /alter table public\.equipment_service_records enable row level security/);
+  assert.match(equipmentMigration, /foreign key \(equipment_id, farm_id\)/);
+  assert.match(equipmentAccessMigration, /equipment_insert_member_owned/);
+  assert.match(equipmentAccessMigration, /user_id = \(select auth\.uid\(\)\)/);
+});
+
+test("All farm members can register their own equipment while service RPC checks ownership", () => {
+  assert.match(app, /if\(hasRole\("owner","shepherd","vet","worker"\)\)/);
+  assert.match(equipmentAccessMigration, /private\.is_farm_member\(_farm_id\)/);
+  assert.match(equipmentAccessMigration, /e\.user_id = \(select auth\.uid\(\)\)/);
+});
+
+test("Equipment meter readings can be updated separately from service history", () => {
+  assert.match(client, /updateEquipmentMeter/);
+  assert.match(app, /Көрсеткішті жаңарту/);
+});
+
 const passed = results.filter((result) => result.status === "PASS").length;
 const failed = results.length - passed;
 console.log(JSON.stringify({ total: results.length, passed, failed, results }, null, 2));
