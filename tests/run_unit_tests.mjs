@@ -215,6 +215,18 @@ test("Authentication tabs keep the active tab styling synchronized with the visi
   assert.match(app, /setAuthMode\("register"\)/);
 });
 
+
+test("Phone-number authentication uses Supabase phone/password and SMS OTP", () => {
+  assert.match(app, /normalizeAuthPhone/);
+  assert.match(app, /sbSignIn\(\{ phone,/);
+  assert.match(app, /sbSignUp\(\{ phone,/);
+  assert.match(app, /sbVerifyPhoneOtp\(\{ phone, token \}\)/);
+  assert.match(app, /id="loginPhone"/);
+  assert.match(app, /id="regPhone"/);
+  assert.match(app, /id="phoneOtpForm"/);
+  assert.doesNotMatch(app, /loginEmail|regEmail/);
+});
+
 const passed = results.filter((result) => result.status === "PASS").length;
 const failed = results.length - passed;
 console.log(JSON.stringify({ total: results.length, passed, failed, results }, null, 2));
