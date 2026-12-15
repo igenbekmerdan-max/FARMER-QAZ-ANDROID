@@ -493,6 +493,14 @@ export async function createEquipment({ farmId, name, equipmentType, brand = nul
   return data;
 }
 
+export async function updateEquipmentMeter({ farmId, equipmentId, currentMeter }) {
+  const { data, error } = await supabase.from("equipment")
+    .update({ current_meter:Number(currentMeter), updated_at:new Date().toISOString() })
+    .eq("id", equipmentId).eq("farm_id", farmId).select().single();
+  if (error) throw error;
+  return data;
+}
+
 export async function recordEquipmentService({ farmId, equipmentId, serviceType, serviceDate, meterValue, meterUnit, cost = null, description = null, parts = null, performedBy = null, nextServiceMeter = null, nextServiceDate = null }) {
   const { data, error } = await supabase.rpc("record_equipment_service", {
     _farm_id:farmId, _equipment_id:equipmentId, _service_type:serviceType,
