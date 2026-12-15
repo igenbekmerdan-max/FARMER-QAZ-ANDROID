@@ -613,6 +613,8 @@ async function initSupabase() {
 async function loadSupabaseUserSession(user) {
   state.mode = "cloud"; state.fb = null;
   state.user = { uid:user.id, email:user.email || "", name:user.user_metadata?.full_name || user.email || "Фермер" };
+  const { error: profileError } = await supabase.from("profiles").upsert({ id:user.id, full_name:state.user.name });
+  if (profileError) throw profileError;
   let farms = await listMyFarms();
   const pendingName = localStorage.getItem("fq_pending_farm_name");
   if (!farms.length && pendingName) { await sbCreateFarm(pendingName); localStorage.removeItem("fq_pending_farm_name"); farms = await listMyFarms(); }
@@ -1413,7 +1415,9 @@ function openTaskCreateModal() {
       if (state.mode === "cloud") {
         const saved = await sbCreateTask({ farmId:state.farm.id, title:titleIn.value.trim(), assignedTo:assigneeSel.value, dueDate:dueIn.value || null });
         task = { id:saved.id, title:saved.title, status:saved.status, assignedTo:saved.assigned_to, assignedToName:chosen ? chosen.name : saved.assigned_to, dueDate:saved.due_date, createdBy:saved.created_by, createdAtMs:new Date(saved.created_at).getTime(), updatedAtMs:new Date(saved.updated_at).getTime(), _syncStatus:"synced" };
-      } else { task = { id:"task_" + now, title:titleIn.value.trim(), status:"open", assignedTo:assigneeSel.value, assignedToName:chosen ? chosen.name : assigneeSel.value, dueDate:dueIn.value || null, createdBy:state.user.uid, createdAtMs:now, updatedAtMs:now }; }
+      } else {
+        task = { id:"task_" + now, title:titleIn.value.trim(), status:"open", assignedTo:assigneeSel.value, assignedToName:chosen ? chosen.name : assigneeSel.value, dueDate:dueIn.value || null, createdBy:state.user.uid, createdAtMs:now, updatedAtMs:now };
+      }
       state.tasks.unshift(task); await persistLocalSnapshot(); closeModal("dynamicModal"); showToast("Тапсырма тағайындалды"); goToPage("tasks");
     } catch (err) { showToast(err.message || "Тапсырманы сақтау қатесі"); }
   });
