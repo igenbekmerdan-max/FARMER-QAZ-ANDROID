@@ -218,7 +218,8 @@ test("Authentication tabs keep the active tab styling synchronized with the visi
 
 test("Phone-number authentication uses Supabase phone/password and SMS OTP", () => {
   assert.match(app, /normalizeAuthPhone/);
-  assert.match(app, /sbSignIn\(\{ phone,/);
+  assert.match(app, /sbSignIn\(credentials\)/);
+  assert.match(app, /identifier\.includes\("@"\)/);
   assert.match(app, /sbSignUp\(\{ phone,/);
   assert.match(app, /sbVerifyPhoneOtp\(\{ phone, token \}\)/);
   assert.match(html, /id="loginPhone"/);
