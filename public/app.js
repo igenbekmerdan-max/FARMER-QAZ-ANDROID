@@ -1130,7 +1130,7 @@ function renderVetPage(root) {
     const vf=el("form",{class:"form-grid"});
     const va=el("select",{},animalOptions());
     const vaccineName=el("input",{required:"true",placeholder:"Вакцина атауы"});
-    const administered=el("input",{type:"date",required:"true",value:new Date().toISOString().slice(0,10)});
+    const administered=el("input",{type:"date",required:"true",value:localDateISO(new Date())});
     const nextDue=el("input",{type:"date"});
     const vBatch=el("input",{placeholder:"Серия / партия"});
     const vExpiry=el("input",{type:"date"});
