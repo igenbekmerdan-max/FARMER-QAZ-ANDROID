@@ -2,8 +2,8 @@ import { supabase, signIn as sbSignIn, signUp as sbSignUp, signOut as sbSignOut,
 // FARMER QAZ v2.1 — Production Architecture Frontend
 // Fixes all P0 & P1 audit findings:
 // - P0 #1: Worker task completion field alignment (completedAtMs, updatedAtMs, _syncStatus)
-// - P0 #2: Strict Vet vs Shepherd UI/Rule alignment (Shepherd: emergency alerts only; Owner/Vet: treatments)
-// - P0 #3: Full-group veterinary treatment via server Cloud Function recordVetTreatment (300+ animals)
+// - P0 #2: Role-checked veterinary workflow (Shepherd: emergency alerts; Owner/Vet: treatments and vaccinations)
+// - P0 #3: Full-group veterinary treatment via role-checked Supabase RPC record_group_treatment
 // - P0 #4: Merge server snapshot with pending IndexedDB outbox (zero offline data loss on reload/reconnect)
 // - P1 #5: Strict (uid, farmId) isolation for IndexedDB cache, outbox, and conflicts + clean logout
 // - P1 #6: Automatic periodic outbox retry scheduler (10s interval respecting exponential backoff)
