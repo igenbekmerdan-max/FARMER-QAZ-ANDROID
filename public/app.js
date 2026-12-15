@@ -1912,7 +1912,7 @@ function wireEvents() {\n  setupPasswordVisibilityToggles();
     try {
       const { error } = await sbSignIn({ email:document.getElementById("loginEmail").value.trim(), password:document.getElementById("loginPass").value }); if (error) throw error;
     } catch (err) {
-      showToast(err.message || "Кіру қатесі");
+      showToast(authErrorMessage(err));
     } finally {
       if (submitButton) { submitButton.disabled = false; if (originalLabel) submitButton.textContent = originalLabel; }
     }
@@ -1934,7 +1934,7 @@ function wireEvents() {\n  setupPasswordVisibilityToggles();
         if (profileError) throw profileError;
         // Pending farm creation is handled once by the auth-state listener.
       } else { showToast("Тіркелу жасалды. Email-ді растаңыз, содан кейін кіріңіз — шаруашылық автоматты ашылады."); }
-    } catch (err) { localStorage.removeItem("fq_pending_farm_name"); showToast(err.message || "Тіркелу қатесі"); }
+    } catch (err) { localStorage.removeItem("fq_pending_farm_name"); showToast(authErrorMessage(err)); }
   });
 
   document.getElementById("enterSandboxBtn").addEventListener("click", enterSandboxMode);
