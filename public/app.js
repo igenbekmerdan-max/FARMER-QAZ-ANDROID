@@ -510,10 +510,15 @@ async function loadSupabaseUserSession(user) {
   if (!farms.length && pendingName) { await sbCreateFarm(pendingName); localStorage.removeItem("fq_pending_farm_name"); farms = await listMyFarms(); }
   if (!farms.length) { showAuthScreen(); showToast("Шаруашылық табылмады. Тіркелу бөлімінен шаруашылық ашыңыз."); return; }
   state.farm = { id:farms[0].id, name:farms[0].name }; state.roles = [farms[0].role]; state.memberStatus = farms[0].status;
-  const [animals, tasks, members] = await Promise.all([listAnimals(state.farm.id), listTasks(state.farm.id), listFarmMembers(state.farm.id)]);
-  state.animals = animals.map(a => ({ id:a.id, earTag:a.tag_number, species:a.species, sex:a.sex, breed:a.breed, weightKg:a.weight_kg, birthDate:a.birth_date, notes:a.notes, _syncStatus:"synced" }));
+  const [animals, tasks, members, vetData] = await Promise.all([listAnimals(state.farm.id), listTasks(state.farm.id), listFarmMembers(state.farm.id), listFarmVetData(state.farm.id)]);
+  state.animals = animals.map(a => ({ id:a.id, earTag:a.tag_number, species:a.species, sex:a.sex, breed:a.breed, weightKg:a.weight_kg, birthDate:a.birth_date, notes:a.notes, group:a.group_name || null, withdrawalMeatUntil:a.withdrawal_meat_until || null, withdrawalMilkUntil:a.withdrawal_milk_until || null, _syncStatus:"synced" }));
   state.tasks = tasks.map(tk => ({ id:tk.id, title:tk.title, status:tk.status, assignedTo:tk.assigned_to, dueDate:tk.due_date }));
   state.members = members.map(m => ({ id:m.user_id, name:m.user_id === user.id ? state.user.name : "Қатысушы", roles:[m.role], status:m.status }));
+  state.vetLogs = [
+    ...vetData.alerts.map(v => ({ id:v.id, type:"emergency_alert", symptoms:v.symptoms, severity:v.severity, status:v.status, animalId:v.animal_id, animalTag:v.animals?.tag_number, createdAtMs:new Date(v.created_at).getTime(), _syncStatus:"synced" })),
+    ...vetData.treatments.map(v => ({ id:v.id, type:"treatment", drugName:v.medicine, doseAndRoute:v.dosage, batchNumber:v.batch_number, expiryDate:v.expiry_date, vetName:v.vet_name, withdrawalMeatUntil:v.withdrawal_meat_until, withdrawalMilkUntil:v.withdrawal_milk_until, animalId:v.animal_id, animalTag:v.animals?.tag_number, groupName:v.group_name, createdAtMs:new Date(v.created_at).getTime(), _syncStatus:"synced" })),
+    ...vetData.vaccinations.map(v => ({ id:v.id, type:"vaccination", vaccineName:v.vaccine_name, administeredOn:v.administered_on, nextDueOn:v.next_due_on, batchNumber:v.batch_number, expiryDate:v.expiry_date, administeredBy:v.administered_by, animalId:v.animal_id, animalTag:v.animals?.tag_number, createdAtMs:new Date(v.created_at).getTime(), _syncStatus:"synced" }))
+  ].sort((x,y) => y.createdAtMs-x.createdAtMs);
   state.animalsCursor = null; enterAppShell();
 }
 // --- LOCAL SANDBOX MODE ---
@@ -777,7 +782,7 @@ function openAnimalFormModal(prefill = {}) {
     const record = { id:"an_" + now, earTag:earIn.value.trim() || null, species:spSel.value, breed:breedIn.value.trim() || null, sex:sexSel.value || "unknown", weightKg:weightIn.value ? Number(weightIn.value) : null, birthDate:birthIn.value || null, group:groupIn.value.trim() || null, withdrawalMeatUntil:null, withdrawalMilkUntil:null, _syncStatus:state.mode === "cloud" ? "synced" : "local", createdAtMs:now, updatedAtMs:now };
     try {
       if (state.mode === "cloud") {
-        const saved = await sbCreateAnimal({ farmId:state.farm.id, tagNumber:record.earTag, species:record.species, sex:record.sex, breed:record.breed, birthDate:record.birthDate, weightKg:record.weightKg, notes:record.group ? "Тобы: " + record.group : null });
+        const saved = await sbCreateAnimal({ farmId:state.farm.id, tagNumber:record.earTag, species:record.species, sex:record.sex, breed:record.breed, birthDate:record.birthDate, weightKg:record.weightKg, groupName:record.group, notes:record.group ? "Тобы: " + record.group : null });
         record.id = saved.id; record.createdAtMs = new Date(saved.created_at).getTime(); record.updatedAtMs = new Date(saved.updated_at).getTime();
       }
       state.animals.unshift(record); await persistLocalSnapshot(); closeModal("dynamicModal"); showToast("Мал карточкасы сақталды"); goToPage(state.page);
