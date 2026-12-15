@@ -14,8 +14,8 @@ import { supabase, signIn as sbSignIn, signUp as sbSignUp, signOut as sbSignOut,
 const I18N = {
   kk: {
     subtitle: "ҰЛТТЫҚ ЦИФРЛЫҚ МАЛ ШАРУАШЫЛЫҒЫ",
-    cfgTitle: "Firebase конфигурациясы қосылмаған",
-    cfgDesc: "Өндірістік режим үшін Firebase баптауларын енгізіңіз немесе жергілікті офлайн сынақ режимін таңдаңыз.",
+    cfgTitle: "Supabase қосылымы",
+    cfgDesc: "Supabase арқылы қауіпсіз тіркеліп, жүйеге кіріңіз.",
     configureBtn: "Баптау",
     loginTab: "Кіру",
     registerTab: "Тіркелу",
@@ -36,8 +36,8 @@ const I18N = {
     logoutBtn: "Шығу",
     sandboxActiveMsg: "Жергілікті офлайн сынақ режимі: деректер тек осы браузердің IndexedDB қорында сақталады.",
     pendingApprovalMsg: "Өтініміңіз фермер-иесінің мақұлдауын күтуде. Мақұлданғанға дейін деректер жабық.",
-    cfgModalTitle: "Firebase өндірістік конфигурациясы",
-    cfgModalHelp: "Firebase Web Config JSON-ды енгізіңіз. Gemini API кілті браузерге жазылмайды — ол тек Cloud Functions Secret Manager-де сақталады.",
+    cfgModalTitle: "Supabase конфигурациясы",
+    cfgModalHelp: "Supabase клиенті автоматты бапталған.",
     cancelBtn: "Болдырмау",
     saveBtn: "Сақтау",
     conflictTitle: "Синхрондау қақтығыстарын шешу",
@@ -73,8 +73,8 @@ const I18N = {
   },
   ru: {
     subtitle: "НАЦИОНАЛЬНАЯ ЦИФРОВАЯ ПЛАТФОРМА ЖИВОТНОВОДСТВА",
-    cfgTitle: "Конфигурация Firebase не подключена",
-    cfgDesc: "Для боевого режима укажите настройки Firebase или выберите локальный офлайн-режим тестирования.",
+    cfgTitle: "Подключение Supabase",
+    cfgDesc: "Войдите через Supabase или создайте аккаунт.",
     configureBtn: "Настроить",
     loginTab: "Вход",
     registerTab: "Регистрация",
@@ -95,8 +95,8 @@ const I18N = {
     logoutBtn: "Выйти",
     sandboxActiveMsg: "Локальный офлайн-режим: данные хранятся только в IndexedDB этого браузера.",
     pendingApprovalMsg: "Ваша заявка ожидает одобрения владельца хозяйства. Доступ ограничен.",
-    cfgModalTitle: "Конфигурация Firebase",
-    cfgModalHelp: "Вставьте Firebase Web Config JSON. Ключ Gemini API НЕ хранится в браузере — он задаётся в Secret Manager Cloud Functions.",
+    cfgModalTitle: "Конфигурация Supabase",
+    cfgModalHelp: "Клиент Supabase настроен для безопасной авторизации.",
     cancelBtn: "Отмена",
     saveBtn: "Сохранить",
     conflictTitle: "Разрешение конфликтов синхронизации",
@@ -549,8 +549,9 @@ function showAuthScreen() {
 function enterAppShell() {
   document.getElementById("authScreen").classList.add("hidden");
   document.getElementById("appShell").classList.remove("hidden");
-  document.getElementById("modeBadgeText").textContent = state.mode === "cloud" ? "CLOUD v2.1" : "OFFLINE SANDBOX";
+  document.getElementById("modeBadgeText").textContent = state.mode === "cloud" ? "SUPABASE" : "OFFLINE SANDBOX";
   document.getElementById("sandboxBanner").classList.toggle("hidden", state.mode !== "sandbox");
+  document.getElementById("supabaseMigrationBanner")?.classList.toggle("hidden", state.mode !== "cloud");
   document.getElementById("pendingBanner").classList.toggle("hidden", state.memberStatus !== "pending");
   document.getElementById("sideFarmName").textContent = state.farm?.name || "—";
   document.getElementById("sideUserRole").textContent = state.roles.map((r) => t(`role_${r}`)).join(", ") || state.memberStatus;
@@ -832,7 +833,7 @@ function renderAiPage(root) {
       if (state.mode !== "cloud" || !state.fb) {
         resultBox.appendChild(el("div", {
           class: "banner banner-warn",
-          text: "Қауіпсіздік талабы: Gemini API кілті браузерде сақталмайды. Нақты AI талдау үшін Firebase Cloud Functions (analyzeLivestockAI) қосылған болуы керек."
+          text: "Қауіпсіздік талабы: Gemini API кілті браузерде сақталмайды. Нақты AI талдау үшін серверлік AI қызметі қосылған болуы керек."
         }));
         return;
       }
