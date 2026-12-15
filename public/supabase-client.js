@@ -20,11 +20,11 @@ async function requireUser() {
   return data.user;
 }
 
-export async function signUp({ email, password, fullName }) {
+export async function signUp({ email, password, fullName, farmName = null }) {
   return supabase.auth.signUp({
     email: email.trim(),
     password,
-    options: { data: { full_name: fullName.trim() } }
+    options: { data: { full_name: fullName.trim(), farm_name: farmName ? farmName.trim() : null } }
   });
 }
 
