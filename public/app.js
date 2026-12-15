@@ -496,7 +496,7 @@ async function initSupabase() {
   document.getElementById("configWarningBanner")?.classList.add("hidden");
   supabase.auth.onAuthStateChange((event, session) => {
     if (event === "SIGNED_OUT") { resetSessionState(); showAuthScreen(); }
-    if (session?.user && ["INITIAL_SESSION", "SIGNED_IN", "TOKEN_REFRESHED"].includes(event)) setTimeout(() => loadSupabaseUserSession(session.user).catch(err => showToast(err.message)), 0);
+    if (session?.user && ["INITIAL_SESSION", "SIGNED_IN", "USER_UPDATED"].includes(event)) setTimeout(() => loadSupabaseUserSession(session.user).catch(err => showToast(err.message)), 0);
   });
 }
 
