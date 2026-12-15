@@ -1016,199 +1016,160 @@ function renderScannerPage(root) {
 
 // --- PAGE 5: VETERINARY (P0 #2 Role Alignment + P0 #3 Server-Side Full-Group Treatment) ---
 function renderVetPage(root) {
-  root.appendChild(el("div", { class: "page-head" }, [
-    el("div", {}, [el("h2", { text: t("nav_vet") })])
+  root.appendChild(el("div", { class:"page-head" }, [
+    el("div", {}, [el("h2", { text:t("nav_vet") })])
   ]));
-  root.appendChild(el("div", { class: "banner banner-danger", text: t("vetLockBanner") }));
+  root.appendChild(el("div", { class:"banner banner-danger", text:t("vetLockBanner") }));
 
-  // 1) Emergency Alert Form (Available to Shepherd, Vet, and Owner — matches firestore.rules!)
-  const alertPanel = el("div", { class: "panel" }, [
-    el("div", { class: "panel-head" }, [el("h3", { text: "🚨 Ветеринарға шұғыл дабыл жіберу (Малшы / Ветеринар / Иесі)" })])
+  const animalOptions = () => state.animals.map(a => el("option", { value:a.id, text:`${a.earTag || a.id} (${a.group || "—"})` }));
+  const alertPanel = el("div", { class:"panel" }, [
+    el("div", { class:"panel-head" }, [el("h3", { text:"🚨 Ветеринарға шұғыл дабыл" })])
   ]);
-  const alertForm = el("form", { class: "form-grid" });
-  const alertAnimalSel = el("select", {}, [
-    el("option", { value: "", text: "— Мал таңдау (міндетті емес) —" }),
-    ...state.animals.map((a) => el("option", { value: a.id, text: `${a.earTag || a.id} (${a.group || "—"})` }))
+  const alertForm = el("form", { class:"form-grid" });
+  const alertAnimal = el("select", {}, [el("option", { value:"", text:"— Мал (міндетті емес) —" }), ...animalOptions()]);
+  const severity = el("select", {}, [
+    el("option", { value:"high", text:"Жоғары" }),
+    el("option", { value:"critical", text:"Шұғыл" }),
+    el("option", { value:"medium", text:"Орташа" })
   ]);
-  const sevSel = el("select", {}, [
-    el("option", { value: "high", text: "Жоғары / Высокий" }),
-    el("option", { value: "critical", text: "Шұғыл / Критический" }),
-    el("option", { value: "medium", text: "Орташа / Средний" })
-  ]);
-  const sympIn = el("textarea", { rows: "2", required: "true", placeholder: "Белгілерін сипаттаңыз (қызу, ақсау, тәбеттің жоқтығы...)" });
-  alertForm.appendChild(fieldWrap("Мал", alertAnimalSel));
-  alertForm.appendChild(fieldWrap("Қауіп деңгейі", sevSel));
-  alertForm.appendChild(fieldWrap("Ауру белгілері *", sympIn, true));
-  alertForm.appendChild(el("div", { class: "field full" }, [
-    el("button", { type: "submit", class: "btn btn-danger", text: "🚨 Шұғыл дабыл жіберу" })
-  ]));
-
-  alertForm.addEventListener("submit", async (e) => {
+  const symptoms = el("textarea", { rows:"2", required:"true", placeholder:"Ауру белгілері: қызу, ақсау, тәбеттің төмендеуі..." });
+  alertForm.appendChild(fieldWrap("Мал",alertAnimal));
+  alertForm.appendChild(fieldWrap("Қауіп деңгейі",severity));
+  alertForm.appendChild(fieldWrap("Белгілері *",symptoms,true));
+  alertForm.appendChild(el("div",{class:"field full"},[el("button",{type:"submit",class:"btn btn-danger",text:"🚨 Дабыл жіберу"})]));
+  alertForm.addEventListener("submit",async(e)=>{
     e.preventDefault();
-    const payload = {
-      type: "emergency_alert",
-      animalId: alertAnimalSel.value || null,
-      symptoms: sympIn.value.trim(),
-      severity: sevSel.value,
-      reportedBy: state.user.uid,
-      createdAtMs: Date.now()
-    };
-    if (state.mode === "cloud" && state.fb && navigator.onLine) {
-      try {
-        const fn = state.fb.httpsCallable(state.fb.functions, "dispatchVetEmergency");
-        const res = await fn({ farmId: state.farm.id, ...payload });
-        state.vetLogs.unshift({ id: res.data.alertId, ...payload });
-        await persistLocalSnapshot();
-        showToast(res.data.message);
-        goToPage("vet");
-      } catch (err) {
-        showToast("Дабыл қатесі: " + err.message);
-      }
-    } else {
-      const id = `alert_${Date.now()}`;
-      state.vetLogs.unshift({ id, ...payload, _syncStatus: state.mode === "cloud" ? "queued" : "local" });
-      await persistLocalSnapshot();
-      if (state.mode === "cloud") await enqueueOutbox("vetLogs", id, payload);
-      showToast("Дабыл тіркелді (Офлайн кезекке қойылды)");
-      goToPage("vet");
-    }
+    if(state.mode==="cloud" && !navigator.onLine){showToast("Дабылды жіберу үшін интернет қажет.");return;}
+    const payload={type:"emergency_alert",animalId:alertAnimal.value||null,symptoms:symptoms.value.trim(),severity:severity.value,createdAtMs:Date.now()};
+    try{
+      let row;
+      if(state.mode==="cloud"){
+        row=await sbCreateVetEmergencyAlert({farmId:state.farm.id,animalId:payload.animalId,symptoms:payload.symptoms,severity:payload.severity});
+        payload.id=row.id;payload.status=row.status;payload._syncStatus="synced";
+      }else{payload.id="alert_"+Date.now();payload.status="open";payload._syncStatus="local";}
+      state.vetLogs.unshift(payload);await persistLocalSnapshot();showToast("Шұғыл дабыл тіркелді.");goToPage("vet");
+    }catch(err){showToast("Дабыл қатесі: "+(err.message||"Белгісіз қате"));}
   });
-  alertPanel.appendChild(alertForm);
-  root.appendChild(alertPanel);
+  alertPanel.appendChild(alertForm);root.appendChild(alertPanel);
 
-  // 2) Treatment Registration Form — STRICTLY Owner & Vet ONLY (P0 #2 FIX!)
-  if (hasRole("owner", "vet")) {
-    const panel = el("div", { class: "panel" }, [
-      el("div", { class: "panel-head" }, [el("h3", { text: "💉 Ветеринарлық емдеу журналы (Топтық емдеу серверде толық орындалады)" })])
+  if(hasRole("owner","vet")){
+    const treatmentPanel=el("div",{class:"panel"},[
+      el("div",{class:"panel-head"},[el("h3",{text:"💉 Емдеу және каренция журналы"})])
     ]);
-
-    const form = el("form", { class: "form-grid" });
-    const targetMode = el("select", {}, [
-      el("option", { value: "single", text: "Жеке мал / Одно животное" }),
-      el("option", { value: "group", text: "Бүкіл топ / Вся группа (серверлік толық қамту — 300+ мал)" })
+    const form=el("form",{class:"form-grid"});
+    const mode=el("select",{},[
+      el("option",{value:"single",text:"Жеке мал"}),
+      el("option",{value:"group",text:"Топ бойынша (серверде жаппай тіркеу)"})
     ]);
-    const animalSel = el("select", {}, state.animals.map((a) => el("option", { value: a.id, text: `${a.earTag || a.id} (${a.group || "—"})` })));
-    const groups = [...new Set(state.animals.map((a) => a.group).filter(Boolean))];
-    const groupInput = el("input", { class: "hidden", list: "vetGroupList", placeholder: "Топ атауы (мысалы: №2 Отар)" });
-    const dataList = el("datalist", { id: "vetGroupList" }, groups.map((g) => el("option", { value: g })));
-
-    targetMode.addEventListener("change", () => {
-      const isGrp = targetMode.value === "group";
-      animalSel.classList.toggle("hidden", isGrp);
-      groupInput.classList.toggle("hidden", !isGrp);
-    });
-
-    const drugIn = el("input", { required: "true", placeholder: "Препарат атауы (ресми нұсқаулық бойынша)" });
-    const batchIn = el("input", { required: "true", placeholder: "Серия / Партия нөмірі" });
-    const expIn = el("input", { type: "date", required: "true" });
-    const doseIn = el("input", { required: "true", placeholder: "Нақты доза (мл) + енгізу жолы (б/е, т/а)" });
-    const vetNameIn = el("input", { required: "true", value: state.user?.name || "", placeholder: "Ветеринар аты-жөні / лицензия" });
-    const meatDaysIn = el("input", { type: "number", min: "0", value: "0", placeholder: "Ет каренциясы (күн)" });
-    const milkDaysIn = el("input", { type: "number", min: "0", value: "0", placeholder: "Сүт каренциясы (күн)" });
-
-    form.appendChild(fieldWrap("Емдеу түрі", targetMode));
-    form.appendChild(fieldWrap("Мал немесе Топ", el("div", {}, [animalSel, groupInput, dataList])));
-    form.appendChild(fieldWrap("Препарат атауы *", drugIn));
-    form.appendChild(fieldWrap("Серия / Партия *", batchIn));
-    form.appendChild(fieldWrap("Жарамдылық мерзімі *", expIn));
-    form.appendChild(fieldWrap("Нақты доза және енгізу жолы *", doseIn));
-    form.appendChild(fieldWrap("Ет каренциясы (күн)", meatDaysIn));
-    form.appendChild(fieldWrap("Сүт каренциясы (күн)", milkDaysIn));
-    form.appendChild(fieldWrap("Тағайындаған ветеринар *", vetNameIn, true));
-    const submitBtn = el("button", { type: "submit", class: "btn btn-primary", text: "Емдеуді тіркеу және каренция қою" });
-    form.appendChild(el("div", { class: "field full" }, [submitBtn]));
-
-    form.addEventListener("submit", async (e) => {
+    const animal=el("select",{},animalOptions());
+    const groupNames=[...new Set(state.animals.map(a=>a.group).filter(Boolean))];
+    const group=el("input",{class:"hidden",list:"vetGroupOptions",placeholder:"Топ атауы"});
+    const groupList=el("datalist",{id:"vetGroupOptions"},groupNames.map(g=>el("option",{value:g})));
+    mode.addEventListener("change",()=>{const isGroup=mode.value==="group";animal.classList.toggle("hidden",isGroup);group.classList.toggle("hidden",!isGroup);});
+    const medicine=el("input",{required:"true",placeholder:"Препарат атауы"});
+    const batch=el("input",{required:"true",placeholder:"Серия / партия нөмірі"});
+    const expiry=el("input",{type:"date",required:"true"});
+    const dosage=el("input",{required:"true",placeholder:"Тағайындалған нақты доза және енгізу жолы"});
+    const vetName=el("input",{required:"true",value:state.user?.name||"",placeholder:"Ветеринардың аты-жөні"});
+    const meat=el("input",{type:"number",min:"0",value:"0"});
+    const milk=el("input",{type:"number",min:"0",value:"0"});
+    const notes=el("textarea",{rows:"2",placeholder:"Ескертпе / диагноз"});
+    form.appendChild(fieldWrap("Емдеу нысаны",mode));
+    form.appendChild(fieldWrap("Мал немесе топ",el("div",{},[animal,group,groupList])));
+    form.appendChild(fieldWrap("Препарат *",medicine));
+    form.appendChild(fieldWrap("Серия нөмірі *",batch));
+    form.appendChild(fieldWrap("Жарамдылық мерзімі *",expiry));
+    form.appendChild(fieldWrap("Доза және енгізу жолы *",dosage));
+    form.appendChild(fieldWrap("Етке каренция (күн)",meat));
+    form.appendChild(fieldWrap("Сүтке каренция (күн)",milk));
+    form.appendChild(fieldWrap("Ветеринар *",vetName,true));
+    form.appendChild(fieldWrap("Ескертпе",notes,true));
+    const saveTreatment=el("button",{type:"submit",class:"btn btn-primary",text:"Емдеуді сақтау"});
+    form.appendChild(el("div",{class:"field full"},[saveTreatment]));
+    form.addEventListener("submit",async(e)=>{
       e.preventDefault();
-      const isGroup = targetMode.value === "group";
-      const meatDays = Number(meatDaysIn.value) || 0;
-      const milkDays = Number(milkDaysIn.value) || 0;
-
-      // P0 #3 FIX: Cloud Group Treatment MUST execute on server (recordVetTreatment) to cover ALL animals (300+)
-      if (state.mode === "cloud" && isGroup) {
-        if (!navigator.onLine || !state.fb) {
-          showToast("Топтық емдеу барлық малды қамту үшін интернет байланысы мен серверлік орындауды талап етеді.");
-          return;
-        }
-        submitBtn.disabled = true;
-        try {
-          const fn = state.fb.httpsCallable(state.fb.functions, "recordVetTreatment");
-          const res = await fn({
-            farmId: state.farm.id,
-            targetMode: "group",
-            groupName: groupInput.value.trim(),
-            drugName: drugIn.value.trim(),
-            batchNumber: batchIn.value.trim(),
-            expiryDate: expIn.value,
-            doseAndRoute: doseIn.value.trim(),
-            vetName: vetNameIn.value.trim(),
-            meatWithdrawalDays: meatDays,
-            milkWithdrawalDays: milkDays
-          });
-          // Also update locally cached animals matching this group
-          const meatUntil = res.data.withdrawalMeatUntil;
-          const milkUntil = res.data.withdrawalMilkUntil;
-          for (const a of state.animals.filter((x) => x.group === groupInput.value.trim())) {
-            if (meatUntil && (!a.withdrawalMeatUntil || meatUntil > a.withdrawalMeatUntil)) a.withdrawalMeatUntil = meatUntil;
-            if (milkUntil && (!a.withdrawalMilkUntil || milkUntil > a.withdrawalMilkUntil)) a.withdrawalMilkUntil = milkUntil;
+      if(mode.value==="group"&&!group.value.trim()){showToast("Топ атауын енгізіңіз.");return;}
+      if(mode.value==="single"&&!animal.value){showToast("Малды таңдаңыз.");return;}
+      if(new Date(expiry.value+"T00:00:00")<new Date(new Date().toDateString())){showToast("Препараттың жарамдылық мерзімі өтіп кеткен.");return;}
+      const meatDays=Number(meat.value)||0,milkDays=Number(milk.value)||0;
+      if(meatDays<0||milkDays<0){showToast("Каренция күндері теріс болмауы керек.");return;}
+      if(state.mode==="cloud"&&!navigator.onLine){showToast("Емдеу жазбасын сақтау үшін интернет қажет. Офлайн синхрондау келесі кезеңде қосылады.");return;}
+      saveTreatment.disabled=true;
+      try{
+        const meatUntil=meatDays>0?addDaysLocalISO(meatDays):null;
+        const milkUntil=milkDays>0?addDaysLocalISO(milkDays):null;
+        let affected=[];
+        if(mode.value==="group"){
+          affected=state.animals.filter(a=>a.group===group.value.trim());
+          if(state.mode==="cloud"){
+            const count=await sbRecordGroupTreatment({farmId:state.farm.id,groupName:group.value,medicine:medicine.value,dosage:dosage.value,batchNumber:batch.value,expiryDate:expiry.value,vetName:vetName.value,meatDays,milkDays,notes:notes.value||null});
+            if(count!==affected.length)showToast("Сервер тіркеген мал саны: "+count);
           }
-          await persistLocalSnapshot();
-          showToast(`Сервер растады: ${res.data.affectedCount} малға каренция қойылды (verifiedComplete: ${res.data.verifiedComplete}).`);
-          goToPage("vet");
-        } catch (err) {
-          showToast("Серверлік қате: " + err.message);
-        } finally {
-          submitBtn.disabled = false;
+        }else{
+          affected=state.animals.filter(a=>a.id===animal.value);
+          if(state.mode==="cloud"){
+            await sbCreateTreatment({farmId:state.farm.id,animalId:animal.value,medicine:medicine.value,dosage:dosage.value,batchNumber:batch.value,expiryDate:expiry.value,vetName:vetName.value,meatDays,milkDays,notes:notes.value||null});
+          }
         }
-        return;
-      }
-
-      // Single animal treatment (Cloud online -> Cloud Function; Cloud offline -> Outbox; Sandbox -> Local)
-      const meatUntil = meatDays > 0 ? addDaysLocalISO(meatDays) : null;
-      const milkUntil = milkDays > 0 ? addDaysLocalISO(milkDays) : null;
-      const affected = isGroup
-        ? state.animals.filter((a) => a.group === groupInput.value.trim())
-        : state.animals.filter((a) => a.id === animalSel.value);
-
-      for (const a of affected) {
-        if (meatUntil && (!a.withdrawalMeatUntil || meatUntil > a.withdrawalMeatUntil)) a.withdrawalMeatUntil = meatUntil;
-        if (milkUntil && (!a.withdrawalMilkUntil || milkUntil > a.withdrawalMilkUntil)) a.withdrawalMilkUntil = milkUntil;
-        a.updatedAtMs = Date.now();
-        if (state.mode === "cloud") await enqueueOutbox("animals", a.id, a);
-      }
-
-      const logId = `vet_${Date.now()}`;
-      const logEntry = {
-        id: logId,
-        type: "treatment",
-        targetMode: targetMode.value,
-        affectedCount: affected.length,
-        affectedAnimalIds: affected.map((a) => a.id),
-        drugName: drugIn.value.trim(),
-        batchNumber: batchIn.value.trim(),
-        expiryDate: expIn.value,
-        doseAndRoute: doseIn.value.trim(),
-        vetName: vetNameIn.value.trim(),
-        withdrawalMeatUntil: meatUntil,
-        withdrawalMilkUntil: milkUntil,
-        createdAtMs: Date.now()
-      };
-      state.vetLogs.unshift(logEntry);
-      await persistLocalSnapshot();
-      if (state.mode === "cloud") await enqueueOutbox("vetLogs", logId, logEntry);
-
-      showToast(`Емдеу тіркелді. Каренция ${affected.length} малға қойылды.`);
-      goToPage("vet");
+        for(const a of affected){if(meatUntil)a.withdrawalMeatUntil=meatUntil;if(milkUntil)a.withdrawalMilkUntil=milkUntil;a.updatedAtMs=Date.now();}
+        const entry={id:"treatment_"+Date.now(),type:"treatment",targetMode:mode.value,groupName:mode.value==="group"?group.value.trim():null,affectedCount:affected.length,animalId:mode.value==="single"?animal.value:null,drugName:medicine.value.trim(),batchNumber:batch.value.trim(),expiryDate:expiry.value,doseAndRoute:dosage.value.trim(),vetName:vetName.value.trim(),withdrawalMeatUntil:meatUntil,withdrawalMilkUntil:milkUntil,createdAtMs:Date.now(),_syncStatus:state.mode==="cloud"?"synced":"local"};
+        state.vetLogs.unshift(entry);await persistLocalSnapshot();showToast("Емдеу журналына "+affected.length+" мал бойынша жазба қосылды.");goToPage("vet");
+      }catch(err){showToast("Емдеу қатесі: "+(err.message||"Белгісіз қате"));}
+      finally{saveTreatment.disabled=false;}
     });
+    treatmentPanel.appendChild(form);root.appendChild(treatmentPanel);
 
-    panel.appendChild(form);
-    root.appendChild(panel);
-  } else {
-    root.appendChild(el("div", {
-      class: "banner banner-info",
-      text: "Сіздің рөліңіз (Малшы) тек шұғыл дабыл жіберуге арналған. Емдеу және каренцияны тек Ветеринар немесе Фермер-иесі тіркейді."
-    }));
+    const vaccinePanel=el("div",{class:"panel"},[
+      el("div",{class:"panel-head"},[el("h3",{text:"💉 Вакцинация журналы"})])
+    ]);
+    const vf=el("form",{class:"form-grid"});
+    const va=el("select",{},animalOptions());
+    const vaccineName=el("input",{required:"true",placeholder:"Вакцина атауы"});
+    const administered=el("input",{type:"date",required:"true",value:new Date().toISOString().slice(0,10)});
+    const nextDue=el("input",{type:"date"});
+    const vBatch=el("input",{placeholder:"Серия / партия"});
+    const vExpiry=el("input",{type:"date"});
+    const administeredBy=el("input",{value:state.user?.name||"",placeholder:"Еккен маман"});
+    const vNotes=el("textarea",{rows:"2",placeholder:"Ескертпе"});
+    vf.appendChild(fieldWrap("Мал",va));vf.appendChild(fieldWrap("Вакцина *",vaccineName));
+    vf.appendChild(fieldWrap("Еккен күні *",administered));vf.appendChild(fieldWrap("Келесі егу күні",nextDue));
+    vf.appendChild(fieldWrap("Серия нөмірі",vBatch));vf.appendChild(fieldWrap("Жарамдылық мерзімі",vExpiry));
+    vf.appendChild(fieldWrap("Орындаған маман",administeredBy));vf.appendChild(fieldWrap("Ескертпе",vNotes,true));
+    vf.appendChild(el("div",{class:"field full"},[el("button",{type:"submit",class:"btn btn-primary",text:"Вакцинацияны сақтау"})]));
+    vf.addEventListener("submit",async(e)=>{
+      e.preventDefault();
+      if(!va.value){showToast("Малды таңдаңыз.");return;}
+      if(state.mode==="cloud"&&!navigator.onLine){showToast("Вакцинацияны сақтау үшін интернет қажет.");return;}
+      try{
+        let row=null;
+        if(state.mode==="cloud")row=await sbCreateVaccination({farmId:state.farm.id,animalId:va.value,vaccineName:vaccineName.value,administeredOn:administered.value,nextDueOn:nextDue.value||null,batchNumber:vBatch.value||null,expiryDate:vExpiry.value||null,administeredBy:administeredBy.value||null,notes:vNotes.value||null});
+        state.vetLogs.unshift({id:row?.id||"vacc_"+Date.now(),type:"vaccination",vaccineName:vaccineName.value,administeredOn:administered.value,nextDueOn:nextDue.value||null,batchNumber:vBatch.value,expiryDate:vExpiry.value,administeredBy:administeredBy.value,animalId:va.value,createdAtMs:Date.now(),_syncStatus:state.mode==="cloud"?"synced":"local"});
+        await persistLocalSnapshot();showToast("Вакцинация сақталды.");goToPage("vet");
+      }catch(err){showToast("Вакцинация қатесі: "+(err.message||"Белгісіз қате"));}
+    });
+    vaccinePanel.appendChild(vf);root.appendChild(vaccinePanel);
+  }else{
+    root.appendChild(el("div",{class:"banner banner-info",text:"Сіздің рөліңіз шұғыл дабыл жіберуге арналған. Емдеу мен вакцинацияны тек ветеринар немесе шаруашылық иесі тіркейді."}));
   }
+
+  const historyPanel=el("div",{class:"panel"},[
+    el("div",{class:"panel-head"},[el("h3",{text:"📋 Соңғы ветеринарлық жазбалар"})])
+  ]);
+  const logs=state.vetLogs||[];
+  if(!logs.length)historyPanel.appendChild(el("div",{class:"empty-state",text:"Әзірге ветеринарлық жазба жоқ."}));
+  else{
+    const list=el("div",{class:"list"});
+    logs.slice(0,100).forEach(item=>{
+      const title=item.type==="emergency_alert"?"🚨 Шұғыл дабыл":item.type==="vaccination"?"💉 "+(item.vaccineName||"Вакцинация"):"🩺 "+(item.drugName||"Емдеу");
+      const detail=item.type==="emergency_alert"?(item.symptoms||"") : item.type==="vaccination"?("Мал: "+(item.animalTag||item.animalId||"—")+" · Келесі егу: "+(item.nextDueOn||"көрсетілмеген")):("Мал: "+(item.animalTag||item.groupName||item.affectedCount||"—")+" · Доза: "+(item.doseAndRoute||"—")+" · Ветеринар: "+(item.vetName||"—"));
+      list.appendChild(el("div",{class:"list-item"},[
+        el("div",{class:"list-main"},[el("strong",{text:title}),el("div",{class:"muted",text:detail})]),
+        el("span",{class:"badge",text:item.status||item._syncStatus||"сақталды"})
+      ]));
+    });
+    historyPanel.appendChild(list);
+  }
+  root.appendChild(historyPanel);
 }
 
 // --- PAGE 6: TASKS (P0 #1 completedAtMs Alignment + P1 #7 Proper Assignee Selection) ---
