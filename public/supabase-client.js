@@ -349,6 +349,27 @@ export async function listFarmVetData(farmId) {
   return { treatments:treatments.data || [], vaccinations:vaccinations.data || [], alerts:alerts.data || [] };
 }
 
+
+export async function searchVeterinaryMedicines({ query = "", registrationStatus = null, limit = 60 } = {}) {
+  let request = supabase.from("veterinary_medicines").select("*").order("brand_name", { ascending: true }).limit(limit);
+  if (registrationStatus) request = request.eq("registration_status", registrationStatus);
+  const term = String(query || "").trim().replace(/[,%()_*]/g, " ").replace(/\\s+/g, " ").slice(0, 100);
+  if (term) {
+    const pattern = `%${term}%`;
+    request = request.or([
+      `brand_name.ilike.${pattern}`,
+      `name_kk.ilike.${pattern}`,
+      `name_ru.ilike.${pattern}`,
+      `active_ingredient.ilike.${pattern}`,
+      `indications_kk.ilike.${pattern}`,
+      `indications_ru.ilike.${pattern}`
+    ].join(","));
+  }
+  const { data, error } = await request;
+  if (error) throw error;
+  return data || [];
+}
+
 export async function listTasks(farmId) {
   const { data, error } = await supabase
     .from("tasks")
