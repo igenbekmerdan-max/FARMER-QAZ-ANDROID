@@ -19,7 +19,7 @@ const I18N = {
     configureBtn: "Баптау",
     loginTab: "Кіру",
     registerTab: "Тіркелу",
-    phoneLabel: "Телефон нөмірі",
+    phoneLabel: "Телефон нөмірі немесе email",
     otpLabel: "SMS растау коды",
     verifyPhoneBtn: "Нөмірді растау",
     passLabel: "Құпиясөз",
@@ -84,7 +84,7 @@ const I18N = {
     configureBtn: "Настроить",
     loginTab: "Вход",
     registerTab: "Регистрация",
-    phoneLabel: "Номер телефона",
+    phoneLabel: "Номер телефона или email",
     otpLabel: "Код подтверждения из SMS",
     verifyPhoneBtn: "Подтвердить номер",
     passLabel: "Пароль",
@@ -259,10 +259,10 @@ function authErrorMessage(err, sessionError = false) {
 
 
 function normalizeAuthPhone(value) {
-  let phone = String(value || "").trim().replace(/[\\s()-]/g, "");
-  if (/^8\\d{10}$/.test(phone)) phone = "+7" + phone.slice(1);
-  else if (/^7\\d{10}$/.test(phone)) phone = "+" + phone;
-  if (!/^\\+[1-9]\\d{7,14}$/.test(phone)) {
+  let phone = String(value || "").trim().replace(/[\s()-]/g, "");
+  if (/^8\d{10}$/.test(phone)) phone = "+7" + phone.slice(1);
+  else if (/^7\d{10}$/.test(phone)) phone = "+" + phone;
+  if (!/^\+[1-9]\d{7,14}$/.test(phone)) {
     throw new Error(state.lang === "ru" ? "Введите номер в международном формате, например +7 701 123 45 67." : "Нөмірді халықаралық форматта енгізіңіз. Мысалы: +7 701 123 45 67.");
   }
   return phone;
@@ -1942,8 +1942,11 @@ function wireEvents() {
     const originalLabel = submitButton?.textContent;
     if (submitButton) { submitButton.disabled = true; submitButton.textContent = state.lang === "ru" ? "Вход..." : "Кіру..."; }
     try {
-      const phone = normalizeAuthPhone(document.getElementById("loginPhone").value);
-      const { error } = await sbSignIn({ phone, password:document.getElementById("loginPass").value });
+      const identifier = document.getElementById("loginPhone").value.trim();
+      const credentials = identifier.includes("@")
+        ? { email: identifier.toLowerCase(), password:document.getElementById("loginPass").value }
+        : { phone: normalizeAuthPhone(identifier), password:document.getElementById("loginPass").value };
+      const { error } = await sbSignIn(credentials);
       if (error) throw error;
     } catch (err) { showToast(authErrorMessage(err)); }
     finally { if (submitButton) { submitButton.disabled = false; if (originalLabel) submitButton.textContent = originalLabel; } }
