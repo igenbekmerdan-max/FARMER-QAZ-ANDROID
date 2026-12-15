@@ -226,7 +226,18 @@ function el(tag, attrs = {}, children = []) {
 // Translate common Firebase/Auth and session-loading failures without exposing raw internals.
 function authErrorMessage(err, sessionError = false) {
   const code = String(err?.code || "");
+  const rawMessage = String(err?.message || "");
   const ru = state.lang === "ru";
+  const cooldownMatch = rawMessage.match(/only request this after\\s+(\\d+)\\s+seconds?/i);
+  if (cooldownMatch) {
+    const seconds = Number(cooldownMatch[1]);
+    return ru
+      ? `В целях безопасности подождите ${seconds} сек. перед повторным запросом.`
+      : `Қауіпсіздік үшін қайта сұраудан бұрын ${seconds} секунд күтіңіз.`;
+  }
+  if (/rate.?limit|too many requests|security purposes/i.test(rawMessage)) {
+    return ru ? "Слишком много запросов. Подождите немного и повторите." : "Сұрау тым көп жіберілді. Біраз күтіп, қайта көріңіз.";
+  }
   const messages = {
     "auth/invalid-credential": ru ? "Неверный email или пароль." : "Email немесе құпиясөз қате.",
     "auth/wrong-password": ru ? "Неверный пароль." : "Құпиясөз қате.",
@@ -1833,7 +1844,33 @@ function updateNetworkBadge() {
   if (navigator.onLine) flushOutbox();
 }
 
-function wireEvents() {
+function setupPasswordVisibilityToggles() {
+  const ru = state.lang === "ru";
+  for (const inputId of ["loginPass", "regPass"]) {
+    const input = document.getElementById(inputId);
+    if (!input || input.dataset.visibilityToggleReady === "true") continue;
+    input.dataset.visibilityToggleReady = "true";
+    const wrap = el("div", { class: "fq-password-wrap" }, [input]);
+    const toggle = el("button", {
+      type: "button",
+      class: "fq-password-toggle",
+      text: ru ? "Показать" : "Көрсету",
+      "aria-label": ru ? "Показать пароль" : "Құпиясөзді көрсету",
+      "aria-pressed": "false",
+      onClick: () => {
+        const visible = input.type === "password";
+        input.type = visible ? "text" : "password";
+        toggle.textContent = visible ? (state.lang === "ru" ? "Скрыть" : "Жасыру") : (state.lang === "ru" ? "Показать" : "Көрсету");
+        toggle.setAttribute("aria-label", visible ? (state.lang === "ru" ? "Скрыть пароль" : "Құпиясөзді жасыру") : (state.lang === "ru" ? "Показать пароль" : "Құпиясөзді көрсету"));
+        toggle.setAttribute("aria-pressed", String(visible));
+      }
+    });
+    input.parentNode.insertBefore(wrap, input);
+    wrap.appendChild(toggle);
+  }
+}
+
+function wireEvents() {\n  setupPasswordVisibilityToggles();
   document.querySelectorAll("[data-close-modal]").forEach((btn) => {
     btn.addEventListener("click", () => closeModal(btn.getAttribute("data-close-modal")));
   });
