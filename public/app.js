@@ -1,4 +1,4 @@
-import { supabase, signIn as sbSignIn, signUp as sbSignUp, signOut as sbSignOut, createFarm as sbCreateFarm, createAnimal as sbCreateAnimal, createTask as sbCreateTask, listMyFarms, listFarmMembers, listAnimals, listTasks } from "./supabase-client.js";
+import { supabase, signIn as sbSignIn, signUp as sbSignUp, signOut as sbSignOut, createFarm as sbCreateFarm, createAnimal as sbCreateAnimal, createTask as sbCreateTask, completeTask as sbCompleteTask, listMyFarms, listFarmMembers, listAnimals, listTasks } from "./supabase-client.js";
 // FARMER QAZ v2.1 — Production Architecture Frontend
 // Fixes all P0 & P1 audit findings:
 // - P0 #1: Worker task completion field alignment (completedAtMs, updatedAtMs, _syncStatus)
@@ -1242,22 +1242,14 @@ function renderTasksPage(root) {
         if (!file) { showToast("Алдымен нақты фото таңдаңыз!"); return; }
         const b64Preview = await resizeImageToBase64(file, 900);
         const nowMs = Date.now();
+        if (state.mode === "cloud") {
+          await sbCompleteTask(task.id, state.farm.id, file);
+        }
         task.status = "done";
         task.photoProofUrl = b64Preview;
         task.completedAtMs = nowMs;
         task.updatedAtMs = nowMs;
         await persistLocalSnapshot();
-        if (state.mode === "cloud") {
-          const storagePath = `farms/${state.farm.id}/task_proofs/${task.id}_${nowMs}.jpg`;
-          // P0 #1 FIX: Exact keys allowed by firestore.rules: status, photoProofUrl, completedAtMs, updatedAtMs, _syncStatus
-          await enqueueOutbox(
-            "tasks",
-            task.id,
-            { status: "done", completedAtMs: nowMs, updatedAtMs: nowMs },
-            file,
-            storagePath
-          );
-        }
         showToast("Тапсырма нақты фото-дәлелмен аяқталды!");
         goToPage("tasks");
       }
