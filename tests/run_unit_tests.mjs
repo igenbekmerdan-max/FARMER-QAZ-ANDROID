@@ -204,6 +204,17 @@ test("Equipment oil-change records update the configured interval and can store 
   assert.match(sqlMigration, /oil_interval_value = case/);
 });
 
+
+test("Authentication tabs keep the active tab styling synchronized with the visible form", () => {
+  assert.match(app, /const setAuthMode = \(mode\) =>/);
+  assert.match(app, /loginForm\.classList\.toggle\("hidden", isRegister\)/);
+  assert.match(app, /registerForm\.classList\.toggle\("hidden", !isRegister\)/);
+  assert.match(app, /loginTab\.classList\.toggle\("btn-primary", !isRegister\)/);
+  assert.match(app, /registerTab\.classList\.toggle\("btn-primary", isRegister\)/);
+  assert.match(app, /setAuthMode\("login"\)/);
+  assert.match(app, /setAuthMode\("register"\)/);
+});
+
 const passed = results.filter((result) => result.status === "PASS").length;
 const failed = results.length - passed;
 console.log(JSON.stringify({ total: results.length, passed, failed, results }, null, 2));
