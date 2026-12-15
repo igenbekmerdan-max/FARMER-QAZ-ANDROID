@@ -1,4 +1,4 @@
-import { supabase, signIn as sbSignIn, signUp as sbSignUp, signOut as sbSignOut, createFarm as sbCreateFarm, createAnimal as sbCreateAnimal, createTask as sbCreateTask, completeTask as sbCompleteTask, listMyFarms, listFarmMembers, listAnimals, listTasks, listFarmEquipment, listEquipmentServiceRecords, createEquipment as sbCreateEquipment, recordEquipmentService as sbRecordEquipmentService, searchVeterinaryMedicines as sbSearchVeterinaryMedicines } from "./supabase-client.js";
+import { supabase, signIn as sbSignIn, signUp as sbSignUp, signOut as sbSignOut, createFarm as sbCreateFarm, createAnimal as sbCreateAnimal, createTask as sbCreateTask, completeTask as sbCompleteTask, listMyFarms, listFarmMembers, listAnimals, listTasks, listFarmEquipment, listEquipmentServiceRecords, createEquipment as sbCreateEquipment, recordEquipmentService as sbRecordEquipmentService, updateEquipmentMeter as sbUpdateEquipmentMeter, searchVeterinaryMedicines as sbSearchVeterinaryMedicines } from "./supabase-client.js";
 // FARMER QAZ v2.1 — Production Architecture Frontend
 // Fixes all P0 & P1 audit findings:
 // - P0 #1: Worker task completion field alignment (completedAtMs, updatedAtMs, _syncStatus)
@@ -1315,7 +1315,7 @@ function renderEquipmentPage(root) {
   ]));
   root.appendChild(el("div",{class:"banner banner-info",text:"Май ауыстыру аралығы — бастапқы еске салғыш қана. Өндірушінің нақты нұсқаулығы әрқашан басым; ұсынылған аралықты техникаңызға сай тексеріп, өзгертіңіз."}));
 
-  if(hasRole("owner","worker")) {
+  if(hasRole("owner","shepherd","vet","worker")) {
     const panel=el("section",{class:"panel"});
     panel.appendChild(el("h3",{text:"+ Техника қосу"}));
     const form=el("form",{class:"form-grid"});
@@ -1410,6 +1410,25 @@ function renderEquipmentPage(root) {
       el("span",{class:"badge",text:Number.isFinite(currentValue)?currentValue.toLocaleString("ru-RU")+" "+equipmentMeterLabel(item.meter_unit):"—"})
     ]));
     card.appendChild(el("div",{class:due!==null&&due<=0?"banner banner-warn":"banner banner-info",text:dueText}));
+    const meterForm=el("form",{class:"form-grid"});
+    const meterInput=el("input",{type:"number",min:"0",step:"0.1",required:"true",value:String(currentValue)});
+    meterForm.appendChild(fieldWrap("Жаңа жүріс / мотосағат көрсеткіші",meterInput));
+    const meterSave=el("button",{type:"submit",class:"btn btn-soft",text:"Көрсеткішті жаңарту"});
+    meterForm.appendChild(el("div",{class:"field"},[meterSave]));
+    meterForm.addEventListener("submit",async ev=>{
+      ev.preventDefault();
+      const value=Number(meterInput.value);
+      if(!Number.isFinite(value)||value<currentValue){showToast("Жаңа көрсеткіш бұрынғысынан төмен болмауы керек.");return;}
+      if(state.mode==="cloud"&&!navigator.onLine){showToast("Көрсеткішті жаңарту үшін интернет қажет.");return;}
+      meterSave.disabled=true;
+      try{
+        if(state.mode==="cloud")await sbUpdateEquipmentMeter({farmId:state.farm.id,equipmentId:item.id,currentMeter:value});
+        item.current_meter=value;await persistLocalSnapshot();showToast("Көрсеткіш жаңартылды.");goToPage("equipment");
+      }catch(err){showToast("Көрсеткіш жаңартылмады: "+(err.message||"Белгісіз қате"));}
+      finally{meterSave.disabled=false;}
+    });
+    card.appendChild(meterForm);
+
     if(item.oil_type)card.appendChild(el("p",{class:"muted",text:"Май: "+item.oil_type+" · Аралығы: "+(intervalValue||"—")+" "+equipmentMeterLabel(item.meter_unit)}));
     const serviceBtn=el("button",{type:"button",class:"btn btn-soft",text:"+ Қызмет көрсету жазбасын қосу"});
     const serviceForm=el("form",{class:"form-grid hidden"});
