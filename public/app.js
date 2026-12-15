@@ -1191,6 +1191,7 @@ async function renderMedicinesPage(root) {
     ])
   ]));
   root.appendChild(el("div", { class:"banner banner-info", text:"Доза мен қолдану тәртібі тек нақты өндіруші, концентрация және дәрілік түрге арналған ресми нұсқаулықтан көрсетіледі. Расталмаған мәлімет бойынша ем тағайындауға болмайды." }));
+  root.appendChild(el("div", { class:"muted", text:"Дереккөз: ҚР мемлекеттік ветеринариялық препараттар реестрінің ашық деректері, Galen (CC BY 4.0). Реестрде доза мен ет/сүт каренциясы жарияланбаған жағдайда олар бос көрсетіледі." }));
   const panel=el("section",{class:"panel"});
   const form=el("form",{class:"form-grid"});
   const query=el("input",{type:"search",placeholder:"Мысалы: Ивермектин, антибиотик, кенеге қарсы...",autocomplete:"off"});
@@ -1229,6 +1230,7 @@ async function renderMedicinesPage(root) {
       ["Қандай малға арналған",m.species],["Қолданылу мақсаты",state.lang==="ru"?(m.indications_ru||m.indications_kk):(m.indications_kk||m.indications_ru)],
       ["Енгізу тәсілі",m.administration_route],["Қолдану нұсқаулығы",m.dosage_instructions],
       ["Қолдану жиілігі мен ұзақтығы",m.frequency_duration],["Қарсы көрсетілімдері",m.contraindications],
+      ["Реестр карточкасында нұсқаулық мәтіні бар",m.has_instruction_text===true?"Иә — карточкадан ашыңыз":m.has_instruction_text===false?"Жоқ / жарияланбаған":""],
       ["Жанама әсерлері",m.adverse_reactions],["Етке шектеу мерзімі (күн)",m.meat_withdrawal_days],
       ["Сүтке шектеу мерзімі (күн)",m.milk_withdrawal_days],["Сақтау шарттары",m.storage_conditions],
       ["Жарамдылық мерзімі",m.shelf_life],["Ескертулер",m.warnings],
