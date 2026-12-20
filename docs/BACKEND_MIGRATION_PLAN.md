@@ -30,3 +30,12 @@
 - Data and media reconciliation passes.
 - Rollback is documented and tested.
 - Leaked-password protection is enabled before public launch.
+
+
+## Security audit findings to resolve before app cutover
+
+- The inspected `public.treatments` RLS SELECT policy is currently `private.is_farm_member(farm_id)`. This allows every active farm member to read treatment rows, while the product requirement is owner/vet-only visibility. Replace it with a role-aware SELECT policy and add negative tests proving shepherd/worker accounts cannot read treatment records.
+- Review the `vaccinations` read policy separately and confirm the intended visibility matrix with the product owner before changing it.
+- Keep the current Firebase rules as the comparison baseline during the migration; do not assume that similarly named Supabase policies provide equivalent authorization.
+- The Supabase Auth advisor reports leaked-password protection is disabled. Enable it in Auth settings before the Supabase authentication release gate.
+- Review Storage object path conventions and verify cross-farm read/write isolation with two test farms and multiple roles.
