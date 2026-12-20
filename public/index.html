@@ -38,14 +38,15 @@
       <form id="loginForm" class="form-grid">
         <div class="field full">
           <label data-i18n="emailLabel">Электрондық пошта</label>
-          <input id="loginEmail" type="email" required placeholder="farmer@example.kz">
+          <input id="loginEmail" type="email" autocomplete="username" required placeholder="farmer@example.kz">
         </div>
         <div class="field full">
           <label data-i18n="passLabel">Құпиясөз</label>
-          <input id="loginPass" type="password" required minlength="6" placeholder="••••••••">
+          <input id="loginPass" type="password" autocomplete="current-password" required minlength="6" placeholder="••••••••">
         </div>
         <div class="field full">
           <button type="submit" class="btn btn-primary" data-i18n="loginBtn">Жүйеге кіру</button>
+          <button id="forgotPasswordBtn" type="button" class="btn btn-secondary" style="width:100%;margin-top:8px" data-i18n="forgotPasswordBtn">Құпиясөзді ұмыттыңыз ба?</button>
         </div>
       </form>
 
@@ -56,11 +57,11 @@
         </div>
         <div class="field full">
           <label data-i18n="emailLabel">Электрондық пошта</label>
-          <input id="regEmail" type="email" required placeholder="farmer@example.kz">
+          <input id="regEmail" type="email" autocomplete="email" required placeholder="farmer@example.kz">
         </div>
         <div class="field full">
           <label data-i18n="passLabel">Құпиясөз (кемінде 8 таңба)</label>
-          <input id="regPass" type="password" required minlength="8" placeholder="••••••••">
+          <input id="regPass" type="password" autocomplete="new-password" required minlength="8" placeholder="••••••••">
         </div>
         <div class="field full">
           <label data-i18n="accountModeLabel">Тіркелу түрі</label>
@@ -189,13 +190,13 @@
     // Firebase Web configuration for FARMER QAZ.
     // Public client configuration; protect data with Firebase Security Rules.
     window.__firebase_config = {
-      apiKey: "AIzaSyAt6L086NDd2nFA0DNaulNVD7btofbw28g",
-      authDomain: "farmer-qaz.firebaseapp.com",
-      projectId: "farmer-qaz",
-      storageBucket: "farmer-qaz.firebasestorage.app",
-      messagingSenderId: "827224127592",
-      appId: "1:827224127592:web:79e0da842bdca4425de3dd",
-      measurementId: "G-WLBC2485D5"
+      "apiKey": "AIzaSyCQfY_LKSWuKy2nsKBINtduYztSSQaPYcc",
+      "authDomain": "farmer-qaz-ba173.firebaseapp.com",
+      "projectId": "farmer-qaz-ba173",
+      "storageBucket": "farmer-qaz-ba173.firebasestorage.app",
+      "messagingSenderId": "379864086922",
+      "appId": "1:379864086922:web:0b1badd089d5888b71b073",
+      "measurementId": "G-QMRPCNYQZJ"
     };
   </script>
 <script type="module" src="./app.js"></script>

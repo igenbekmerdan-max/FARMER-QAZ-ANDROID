@@ -21,6 +21,8 @@ const I18N = {
     emailLabel: "Электрондық пошта",
     passLabel: "Құпиясөз",
     loginBtn: "Жүйеге кіру",
+    forgotPasswordBtn: "Құпиясөзді ұмыттыңыз ба?",
+    passwordResetSent: "Құпиясөзді қалпына келтіру сілтемесі email-ге жіберілді.",
     fullNameLabel: "Аты-жөні",
     accountModeLabel: "Тіркелу түрі",
     modeCreateFarm: "Жаңа шаруашылық ашу (Фермер-иесі)",
@@ -81,6 +83,8 @@ const I18N = {
     emailLabel: "Электронная почта",
     passLabel: "Пароль",
     loginBtn: "Войти",
+    forgotPasswordBtn: "Забыли пароль?",
+    passwordResetSent: "Ссылка для сброса пароля отправлена на email.",
     fullNameLabel: "ФИО",
     accountModeLabel: "Тип регистрации",
     modeCreateFarm: "Создать новое хозяйство (Фермер-владелец)",
@@ -222,7 +226,11 @@ function authErrorMessage(err, sessionError = false) {
     "auth/too-many-requests": ru ? "Слишком много попыток. Попробуйте позже." : "Әрекет тым көп. Кейінірек қайталап көріңіз.",
     "auth/network-request-failed": ru ? "Нет соединения. Проверьте интернет." : "Интернет байланысын тексеріңіз.",
     "auth/email-already-in-use": ru ? "Этот email уже зарегистрирован. Войдите или восстановите пароль." : "Бұл email бұрын тіркелген. Кіріңіз немесе құпиясөзді қалпына келтіріңіз.",
-    "auth/weak-password": ru ? "Пароль слишком короткий." : "Құпиясөз тым қысқа."
+    "auth/weak-password": ru ? "Пароль слишком короткий." : "Құпиясөз тым қысқа.",
+    "auth/invalid-email": ru ? "Проверьте формат email." : "Email мекенжайының форматын тексеріңіз.",
+    "auth/user-disabled": ru ? "Аккаунт отключён. Обратитесь в поддержку." : "Аккаунт бұғатталған. Қолдау қызметіне хабарласыңыз.",
+    "auth/operation-not-allowed": ru ? "Вход по email и паролю не включён в настройках проекта." : "Жоба баптауларында email және құпиясөз арқылы кіру қосылмаған.",
+    "auth/requires-recent-login": ru ? "Для этого действия войдите в аккаунт повторно." : "Бұл әрекет үшін аккаунтқа қайта кіріңіз."
   };
   if (messages[code]) return messages[code];
   return sessionError
@@ -498,7 +506,12 @@ function startOutboxRetryScheduler() {
 function getStoredFirebaseConfig() {
   try {
     const raw = localStorage.getItem("fq_firebase_config");
-    if (raw) return JSON.parse(raw);
+    if (raw) {
+      const saved = JSON.parse(raw);
+      // Do not let an old FARMER-QAZ project config silently override the
+      // selected canonical project (FARMER-QAZ-2026).
+      if (saved?.projectId === "farmer-qaz-ba173") return saved;
+    }
   } catch { /* ignore */ }
   if (typeof window.__firebase_config === "object" && window.__firebase_config?.apiKey) {
     return window.__firebase_config;
@@ -524,6 +537,8 @@ async function initFirebaseIfConfigured() {
     ]);
     const app = initializeApp(cfg);
     const auth = authMod.getAuth(app);
+    // Persist login across browser restarts and Capacitor WebView launches.
+    await authMod.setPersistence(auth, authMod.browserLocalPersistence);
     const db = fsMod.initializeFirestore(app, {
       localCache: fsMod.persistentLocalCache({ tabManager: fsMod.persistentMultipleTabManager() })
     });
@@ -537,9 +552,8 @@ async function initFirebaseIfConfigured() {
         try {
           await loadCloudUserSession(fbUser);
         } catch (err) {
-          resetSessionState();
-          showAuthScreen();
-          showToast(authErrorMessage(err, true));
+          // Do not confuse a Firestore/session-loading error with invalid credentials.
+          showSessionRecovery(fbUser, err);
         }
       } else {
         resetSessionState();
@@ -636,6 +650,39 @@ async function enterSandboxMode() {
 function showAuthScreen() {
   document.getElementById("authScreen").classList.remove("hidden");
   document.getElementById("appShell").classList.add("hidden");
+}
+
+// Firebase credentials can be valid even when Firestore profile/farm loading fails.
+// Keep the authenticated session and show a restricted recovery screen instead of
+// sending the user back to the login form (which incorrectly suggests bad credentials).
+function showSessionRecovery(fbUser, err) {
+  resetSessionState();
+  state.user = { uid: fbUser.uid, email: fbUser.email, name: fbUser.displayName || fbUser.email };
+  state.memberStatus = "pending";
+  enterAppShell();
+
+  const root = document.getElementById("pageRoot");
+  root.innerHTML = "";
+  const code = String(err?.code || "unknown");
+  const message = String(err?.message || authErrorMessage(err, true));
+  const panel = el("section", { class: "panel" }, [
+    el("h2", { text: state.lang === "ru" ? "Вход выполнен, но данные хозяйства не загрузились" : "Жүйеге кірдіңіз, бірақ шаруашылық деректері жүктелмеді" }),
+    el("p", { class: "muted", text: state.lang === "ru"
+      ? "Аккаунт подтверждён. Доступ к данным временно ограничен; проверьте подключение и права доступа."
+      : "Аккаунт расталды. Деректерге қолжетімділік уақытша шектелді. Интернет пен рұқсаттарды тексеріңіз." }),
+    el("p", { text: "Firebase: " + code + " — " + message }),
+    el("button", { class: "btn btn-primary", onClick: async (event) => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      button.textContent = state.lang === "ru" ? "Повтор..." : "Қайта жүктелуде...";
+      try {
+        await loadCloudUserSession(fbUser);
+      } catch (retryErr) {
+        showSessionRecovery(fbUser, retryErr);
+      }
+    } }, [state.lang === "ru" ? "Повторить загрузку" : "Қайта жүктеу"])
+  ]);
+  root.appendChild(panel);
 }
 
 function enterAppShell() {
@@ -1778,21 +1825,55 @@ function wireEvents() {
 
   document.getElementById("registerForm").addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (!state.fb) { showToast("Алдымен Firebase конфигурациясын қосыңыз"); return; }
+    if (!state.fb) { showToast(state.lang === "ru" ? "Сначала настройте Firebase." : "Алдымен Firebase баптауын тексеріңіз."); return; }
+    const form = e.currentTarget;
+    const submitButton = form.querySelector('button[type="submit"]');
+    const originalLabel = submitButton?.textContent;
+    const name = document.getElementById("regName").value.trim();
+    const email = document.getElementById("regEmail").value.trim().toLowerCase();
+    const password = document.getElementById("regPass").value;
+    const mode = document.getElementById("regMode").value;
+    const farmName = document.getElementById("regFarmName").value.trim();
+    const inviteToken = document.getElementById("regInviteToken").value.trim().toUpperCase();
+
+    if (name.length < 2) { showToast(state.lang === "ru" ? "Укажите имя (минимум 2 символа)." : "Аты-жөніңізді кемінде 2 таңбамен енгізіңіз."); return; }
+    if (password.length < 8) { showToast(state.lang === "ru" ? "Пароль должен содержать минимум 8 символов." : "Құпиясөз кемінде 8 таңбадан тұруы керек."); return; }
+    if (mode === "create_farm" && farmName.length < 2) { showToast(state.lang === "ru" ? "Укажите название хозяйства." : "Шаруашылық атауын енгізіңіз."); return; }
+    if (mode === "join_farm" && !/^FQ-[A-F0-9]{12}$/.test(inviteToken)) { showToast(state.lang === "ru" ? "Проверьте код приглашения." : "Шақыру токенін тексеріңіз."); return; }
+
+    if (submitButton) { submitButton.disabled = true; submitButton.textContent = state.lang === "ru" ? "Регистрация..." : "Тіркелу..."; }
     try {
-      const cred = await state.fb.createUserWithEmailAndPassword(state.fb.auth, document.getElementById("regEmail").value, document.getElementById("regPass").value);
-      const name = document.getElementById("regName").value.trim();
+      const cred = await state.fb.createUserWithEmailAndPassword(state.fb.auth, email, password);
       await state.fb.updateProfile(cred.user, { displayName: name });
-      const mode = document.getElementById("regMode").value;
       if (mode === "create_farm") {
         const fn = state.fb.httpsCallable(state.fb.functions, "createFarm");
-        await fn({ farmName: document.getElementById("regFarmName").value.trim(), ownerName: name });
+        await fn({ farmName, ownerName: name });
       } else {
         const fn = state.fb.httpsCallable(state.fb.functions, "joinFarmWithToken");
-        await fn({ token: document.getElementById("regInviteToken").value.trim(), displayName: name });
+        await fn({ token: inviteToken, displayName: name });
       }
       await loadCloudUserSession(cred.user);
-    } catch (err) { showToast(err.message); }
+    } catch (err) {
+      showToast(authErrorMessage(err));
+    } finally {
+      if (submitButton) { submitButton.disabled = false; if (originalLabel) submitButton.textContent = originalLabel; }
+    }
+  });
+
+  document.getElementById("forgotPasswordBtn").addEventListener("click", async () => {
+    if (!state.fb) { showToast(state.lang === "ru" ? "Сначала настройте Firebase." : "Алдымен Firebase баптауын тексеріңіз."); return; }
+    const email = document.getElementById("loginEmail").value.trim().toLowerCase();
+    if (!email) { showToast(state.lang === "ru" ? "Введите email в поле входа." : "Алдымен кіру өрісіне email енгізіңіз."); document.getElementById("loginEmail").focus(); return; }
+    const button = document.getElementById("forgotPasswordBtn");
+    button.disabled = true;
+    try {
+      await state.fb.sendPasswordResetEmail(state.fb.auth, email);
+      showToast(t("passwordResetSent"));
+    } catch (err) {
+      showToast(authErrorMessage(err));
+    } finally {
+      button.disabled = false;
+    }
   });
 
   document.getElementById("enterSandboxBtn").addEventListener("click", enterSandboxMode);
@@ -1813,13 +1894,13 @@ function wireEvents() {
 
 // FARMER QAZ Firebase project configuration
 window.__firebase_config = {
-  apiKey: "AIzaSyAt6L086NDd2nFA0DNaulNVD7btofbw28g",
-  authDomain: "farmer-qaz.firebaseapp.com",
-  projectId: "farmer-qaz",
-  storageBucket: "farmer-qaz.firebasestorage.app",
-  messagingSenderId: "827224127592",
-  appId: "1:827224127592:web:79e0da842bdca4425de3dd",
-  measurementId: "G-WLBC2485D5"
+  "apiKey": "AIzaSyCQfY_LKSWuKy2nsKBINtduYztSSQaPYcc",
+  "authDomain": "farmer-qaz-ba173.firebaseapp.com",
+  "projectId": "farmer-qaz-ba173",
+  "storageBucket": "farmer-qaz-ba173.firebasestorage.app",
+  "messagingSenderId": "379864086922",
+  "appId": "1:379864086922:web:0b1badd089d5888b71b073",
+  "measurementId": "G-QMRPCNYQZJ"
 };
 
 // --- BOOT ---

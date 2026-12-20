@@ -166,7 +166,18 @@ runTest("P2-13: Personal equipment garage is owner-scoped and offline-first", ()
   assert.ok(rulesText.includes("resource.data.ownerUid == request.auth.uid"), "Firestore rules must enforce per-user ownership");
 });
 
-// Print report
+// 14. Authentication: persistent session, password recovery and registration validation
+runTest("P0-14: Auth uses persistent Firebase sessions and exposes password recovery", () => {
+  assert.ok(appText.includes("setPersistence(auth, authMod.browserLocalPersistence)"), "Firebase auth must persist across app restarts");
+  assert.ok(appText.includes("sendPasswordResetEmail(state.fb.auth, email)"), "Password reset must call Firebase Auth");
+  assert.ok(appText.includes("forgotPasswordBtn"), "Password recovery action must be wired");
+  assert.ok(appText.includes("/^FQ-[A-F0-9]{12}$/"), "Invite token must be validated before account creation");
+  assert.ok(appText.includes("password.length < 8"), "Registration must validate password before creating account");
+  assert.ok(appText.includes(".value.trim().toLowerCase()"), "Email must be normalized before registration");
+});
+
+
+// Print report only after every test has been registered and executed.
 const passed = results.filter((r) => r.status === "PASS").length;
 const failed = results.filter((r) => r.status === "FAIL").length;
 console.log(JSON.stringify({ total: results.length, passed, failed, results }, null, 2));
