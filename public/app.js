@@ -506,7 +506,12 @@ function startOutboxRetryScheduler() {
 function getStoredFirebaseConfig() {
   try {
     const raw = localStorage.getItem("fq_firebase_config");
-    if (raw) return JSON.parse(raw);
+    if (raw) {
+      const saved = JSON.parse(raw);
+      // Do not let an old FARMER-QAZ project config silently override the
+      // selected canonical project (FARMER-QAZ-2026).
+      if (saved?.projectId === "farmer-qaz-ba173") return saved;
+    }
   } catch { /* ignore */ }
   if (typeof window.__firebase_config === "object" && window.__firebase_config?.apiKey) {
     return window.__firebase_config;
@@ -1889,13 +1894,13 @@ function wireEvents() {
 
 // FARMER QAZ Firebase project configuration
 window.__firebase_config = {
-  apiKey: "AIzaSyAt6L086NDd2nFA0DNaulNVD7btofbw28g",
-  authDomain: "farmer-qaz.firebaseapp.com",
-  projectId: "farmer-qaz",
-  storageBucket: "farmer-qaz.firebasestorage.app",
-  messagingSenderId: "827224127592",
-  appId: "1:827224127592:web:79e0da842bdca4425de3dd",
-  measurementId: "G-WLBC2485D5"
+  "apiKey": "AIzaSyCQfY_LKSWuKy2nsKBINtduYztSSQaPYcc",
+  "authDomain": "farmer-qaz-ba173.firebaseapp.com",
+  "projectId": "farmer-qaz-ba173",
+  "storageBucket": "farmer-qaz-ba173.firebasestorage.app",
+  "messagingSenderId": "379864086922",
+  "appId": "1:379864086922:web:0b1badd089d5888b71b073",
+  "measurementId": "G-QMRPCNYQZJ"
 };
 
 // --- BOOT ---
