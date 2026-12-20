@@ -38,14 +38,15 @@
       <form id="loginForm" class="form-grid">
         <div class="field full">
           <label data-i18n="emailLabel">Электрондық пошта</label>
-          <input id="loginEmail" type="email" required placeholder="farmer@example.kz">
+          <input id="loginEmail" type="email" autocomplete="username" required placeholder="farmer@example.kz">
         </div>
         <div class="field full">
           <label data-i18n="passLabel">Құпиясөз</label>
-          <input id="loginPass" type="password" required minlength="6" placeholder="••••••••">
+          <input id="loginPass" type="password" autocomplete="current-password" required minlength="6" placeholder="••••••••">
         </div>
         <div class="field full">
           <button type="submit" class="btn btn-primary" data-i18n="loginBtn">Жүйеге кіру</button>
+          <button id="forgotPasswordBtn" type="button" class="btn btn-secondary" style="width:100%;margin-top:8px" data-i18n="forgotPasswordBtn">Құпиясөзді ұмыттыңыз ба?</button>
         </div>
       </form>
 
@@ -56,11 +57,11 @@
         </div>
         <div class="field full">
           <label data-i18n="emailLabel">Электрондық пошта</label>
-          <input id="regEmail" type="email" required placeholder="farmer@example.kz">
+          <input id="regEmail" type="email" autocomplete="email" required placeholder="farmer@example.kz">
         </div>
         <div class="field full">
           <label data-i18n="passLabel">Құпиясөз (кемінде 8 таңба)</label>
-          <input id="regPass" type="password" required minlength="8" placeholder="••••••••">
+          <input id="regPass" type="password" autocomplete="new-password" required minlength="8" placeholder="••••••••">
         </div>
         <div class="field full">
           <label data-i18n="accountModeLabel">Тіркелу түрі</label>
