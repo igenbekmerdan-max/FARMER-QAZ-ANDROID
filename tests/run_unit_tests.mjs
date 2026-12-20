@@ -180,5 +180,5 @@ runTest("P0-14: Auth uses persistent Firebase sessions and exposes password reco
   assert.ok(appText.includes("forgotPasswordBtn"), "Password recovery action must be wired");
   assert.ok(appText.includes("/^FQ-[A-F0-9]{12}$/"), "Invite token must be validated before account creation");
   assert.ok(appText.includes("password.length < 8"), "Registration must validate password before creating account");
-  assert.ok(appText.includes("email.toLowerCase()"), "Email must be normalized before registration");
+  assert.ok(appText.includes(".value.trim().toLowerCase()"), "Email must be normalized before registration");
 });
