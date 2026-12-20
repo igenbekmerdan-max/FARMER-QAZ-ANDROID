@@ -21,6 +21,8 @@ const I18N = {
     emailLabel: "Электрондық пошта",
     passLabel: "Құпиясөз",
     loginBtn: "Жүйеге кіру",
+    forgotPasswordBtn: "Құпиясөзді ұмыттыңыз ба?",
+    passwordResetSent: "Құпиясөзді қалпына келтіру сілтемесі email-ге жіберілді.",
     fullNameLabel: "Аты-жөні",
     accountModeLabel: "Тіркелу түрі",
     modeCreateFarm: "Жаңа шаруашылық ашу (Фермер-иесі)",
@@ -81,6 +83,8 @@ const I18N = {
     emailLabel: "Электронная почта",
     passLabel: "Пароль",
     loginBtn: "Войти",
+    forgotPasswordBtn: "Забыли пароль?",
+    passwordResetSent: "Ссылка для сброса пароля отправлена на email.",
     fullNameLabel: "ФИО",
     accountModeLabel: "Тип регистрации",
     modeCreateFarm: "Создать новое хозяйство (Фермер-владелец)",
@@ -222,7 +226,11 @@ function authErrorMessage(err, sessionError = false) {
     "auth/too-many-requests": ru ? "Слишком много попыток. Попробуйте позже." : "Әрекет тым көп. Кейінірек қайталап көріңіз.",
     "auth/network-request-failed": ru ? "Нет соединения. Проверьте интернет." : "Интернет байланысын тексеріңіз.",
     "auth/email-already-in-use": ru ? "Этот email уже зарегистрирован. Войдите или восстановите пароль." : "Бұл email бұрын тіркелген. Кіріңіз немесе құпиясөзді қалпына келтіріңіз.",
-    "auth/weak-password": ru ? "Пароль слишком короткий." : "Құпиясөз тым қысқа."
+    "auth/weak-password": ru ? "Пароль слишком короткий." : "Құпиясөз тым қысқа.",
+    "auth/invalid-email": ru ? "Проверьте формат email." : "Email мекенжайының форматын тексеріңіз.",
+    "auth/user-disabled": ru ? "Аккаунт отключён. Обратитесь в поддержку." : "Аккаунт бұғатталған. Қолдау қызметіне хабарласыңыз.",
+    "auth/operation-not-allowed": ru ? "Вход по email и паролю не включён в настройках проекта." : "Жоба баптауларында email және құпиясөз арқылы кіру қосылмаған.",
+    "auth/requires-recent-login": ru ? "Для этого действия войдите в аккаунт повторно." : "Бұл әрекет үшін аккаунтқа қайта кіріңіз."
   };
   if (messages[code]) return messages[code];
   return sessionError
@@ -524,6 +532,8 @@ async function initFirebaseIfConfigured() {
     ]);
     const app = initializeApp(cfg);
     const auth = authMod.getAuth(app);
+    // Persist login across browser restarts and Capacitor WebView launches.
+    await authMod.setPersistence(auth, authMod.browserLocalPersistence);
     const db = fsMod.initializeFirestore(app, {
       localCache: fsMod.persistentLocalCache({ tabManager: fsMod.persistentMultipleTabManager() })
     });
@@ -1778,21 +1788,55 @@ function wireEvents() {
 
   document.getElementById("registerForm").addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (!state.fb) { showToast("Алдымен Firebase конфигурациясын қосыңыз"); return; }
+    if (!state.fb) { showToast(state.lang === "ru" ? "Сначала настройте Firebase." : "Алдымен Firebase баптауын тексеріңіз."); return; }
+    const form = e.currentTarget;
+    const submitButton = form.querySelector('button[type="submit"]');
+    const originalLabel = submitButton?.textContent;
+    const name = document.getElementById("regName").value.trim();
+    const email = document.getElementById("regEmail").value.trim().toLowerCase();
+    const password = document.getElementById("regPass").value;
+    const mode = document.getElementById("regMode").value;
+    const farmName = document.getElementById("regFarmName").value.trim();
+    const inviteToken = document.getElementById("regInviteToken").value.trim().toUpperCase();
+
+    if (name.length < 2) { showToast(state.lang === "ru" ? "Укажите имя (минимум 2 символа)." : "Аты-жөніңізді кемінде 2 таңбамен енгізіңіз."); return; }
+    if (password.length < 8) { showToast(state.lang === "ru" ? "Пароль должен содержать минимум 8 символов." : "Құпиясөз кемінде 8 таңбадан тұруы керек."); return; }
+    if (mode === "create_farm" && farmName.length < 2) { showToast(state.lang === "ru" ? "Укажите название хозяйства." : "Шаруашылық атауын енгізіңіз."); return; }
+    if (mode === "join_farm" && !/^FQ-[A-F0-9]{12}$/.test(inviteToken)) { showToast(state.lang === "ru" ? "Проверьте код приглашения." : "Шақыру токенін тексеріңіз."); return; }
+
+    if (submitButton) { submitButton.disabled = true; submitButton.textContent = state.lang === "ru" ? "Регистрация..." : "Тіркелу..."; }
     try {
-      const cred = await state.fb.createUserWithEmailAndPassword(state.fb.auth, document.getElementById("regEmail").value, document.getElementById("regPass").value);
-      const name = document.getElementById("regName").value.trim();
+      const cred = await state.fb.createUserWithEmailAndPassword(state.fb.auth, email, password);
       await state.fb.updateProfile(cred.user, { displayName: name });
-      const mode = document.getElementById("regMode").value;
       if (mode === "create_farm") {
         const fn = state.fb.httpsCallable(state.fb.functions, "createFarm");
-        await fn({ farmName: document.getElementById("regFarmName").value.trim(), ownerName: name });
+        await fn({ farmName, ownerName: name });
       } else {
         const fn = state.fb.httpsCallable(state.fb.functions, "joinFarmWithToken");
-        await fn({ token: document.getElementById("regInviteToken").value.trim(), displayName: name });
+        await fn({ token: inviteToken, displayName: name });
       }
       await loadCloudUserSession(cred.user);
-    } catch (err) { showToast(err.message); }
+    } catch (err) {
+      showToast(authErrorMessage(err));
+    } finally {
+      if (submitButton) { submitButton.disabled = false; if (originalLabel) submitButton.textContent = originalLabel; }
+    }
+  });
+
+  document.getElementById("forgotPasswordBtn").addEventListener("click", async () => {
+    if (!state.fb) { showToast(state.lang === "ru" ? "Сначала настройте Firebase." : "Алдымен Firebase баптауын тексеріңіз."); return; }
+    const email = document.getElementById("loginEmail").value.trim().toLowerCase();
+    if (!email) { showToast(state.lang === "ru" ? "Введите email в поле входа." : "Алдымен кіру өрісіне email енгізіңіз."); document.getElementById("loginEmail").focus(); return; }
+    const button = document.getElementById("forgotPasswordBtn");
+    button.disabled = true;
+    try {
+      await state.fb.sendPasswordResetEmail(state.fb.auth, email);
+      showToast(t("passwordResetSent"));
+    } catch (err) {
+      showToast(authErrorMessage(err));
+    } finally {
+      button.disabled = false;
+    }
   });
 
   document.getElementById("enterSandboxBtn").addEventListener("click", enterSandboxMode);
