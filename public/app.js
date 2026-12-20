@@ -547,9 +547,8 @@ async function initFirebaseIfConfigured() {
         try {
           await loadCloudUserSession(fbUser);
         } catch (err) {
-          resetSessionState();
-          showAuthScreen();
-          showToast(authErrorMessage(err, true));
+          // Do not confuse a Firestore/session-loading error with invalid credentials.
+          showSessionRecovery(fbUser, err);
         }
       } else {
         resetSessionState();
@@ -646,6 +645,39 @@ async function enterSandboxMode() {
 function showAuthScreen() {
   document.getElementById("authScreen").classList.remove("hidden");
   document.getElementById("appShell").classList.add("hidden");
+}
+
+// Firebase credentials can be valid even when Firestore profile/farm loading fails.
+// Keep the authenticated session and show a restricted recovery screen instead of
+// sending the user back to the login form (which incorrectly suggests bad credentials).
+function showSessionRecovery(fbUser, err) {
+  resetSessionState();
+  state.user = { uid: fbUser.uid, email: fbUser.email, name: fbUser.displayName || fbUser.email };
+  state.memberStatus = "pending";
+  enterAppShell();
+
+  const root = document.getElementById("pageRoot");
+  root.innerHTML = "";
+  const code = String(err?.code || "unknown");
+  const message = String(err?.message || authErrorMessage(err, true));
+  const panel = el("section", { class: "panel" }, [
+    el("h2", { text: state.lang === "ru" ? "Вход выполнен, но данные хозяйства не загрузились" : "Жүйеге кірдіңіз, бірақ шаруашылық деректері жүктелмеді" }),
+    el("p", { class: "muted", text: state.lang === "ru"
+      ? "Аккаунт подтверждён. Доступ к данным временно ограничен; проверьте подключение и права доступа."
+      : "Аккаунт расталды. Деректерге қолжетімділік уақытша шектелді. Интернет пен рұқсаттарды тексеріңіз." }),
+    el("p", { text: "Firebase: " + code + " — " + message }),
+    el("button", { class: "btn btn-primary", onClick: async (event) => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      button.textContent = state.lang === "ru" ? "Повтор..." : "Қайта жүктелуде...";
+      try {
+        await loadCloudUserSession(fbUser);
+      } catch (retryErr) {
+        showSessionRecovery(fbUser, retryErr);
+      }
+    } }, [state.lang === "ru" ? "Повторить загрузку" : "Қайта жүктеу"])
+  ]);
+  root.appendChild(panel);
 }
 
 function enterAppShell() {
