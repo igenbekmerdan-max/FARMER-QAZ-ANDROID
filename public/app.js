@@ -609,26 +609,15 @@ async function loadCloudUserSession(fbUser) {
 }
 
 // --- LOCAL SANDBOX MODE ---
-async function enterSandboxMode() {
+async function enterLocalMode() {
   state.mode = "sandbox";
-  state.user = { uid: "local_owner", email: "local@sandbox.kz", name: "Фермер (Local Sandbox)" };
-  state.farm = { id: "sandbox_farm_01", name: "«Береке» ШҚ (Local Sandbox)" };
+  state.user = { uid: "fq_local_user", email: "local@farmerqaz.app", name: "Фермер" };
+  state.farm = { id: "fq_local_farm", name: "Менің шаруашылығым" };
   state.roles = ["owner", "shepherd", "vet", "worker"];
   state.memberStatus = "active";
+  state.fb = null;
   await restoreLocalSnapshot(state.user.uid, state.farm.id);
-  if (state.animals.length === 0) {
-    state.animals = [
-      { id: "an_1", earTag: "KZ-0248", species: "cattle", breed: "Голштин", sex: "female", weightKg: 480, birthDate: "2023-04-12", group: "№1 Табын", withdrawalMeatUntil: null, withdrawalMilkUntil: null, _syncStatus: "local", createdAtMs: Date.now() - 5000 },
-      { id: "an_2", earTag: "KZ-0249", species: "sheep", breed: "Еділбай", sex: "female", weightKg: 62, birthDate: "2024-03-20", group: "№2 Отар", withdrawalMeatUntil: null, withdrawalMilkUntil: null, _syncStatus: "local", createdAtMs: Date.now() - 4000 },
-      { id: "an_3", earTag: "KZ-0250", species: "camel", breed: "Қазақ бактрианы", sex: "male", weightKg: 610, birthDate: "2022-05-01", group: "Түйе тобы", withdrawalMeatUntil: null, withdrawalMilkUntil: null, _syncStatus: "local", createdAtMs: Date.now() - 3000 }
-    ];
-    state.members = [
-      { id: "local_owner", name: "Мердан (Иесі)", email: "local@sandbox.kz", roles: ["owner"], status: "active" },
-      { id: "local_worker_1", name: "Ержан (Жұмысшы)", email: "erzhan@example.kz", roles: ["worker"], status: "active" },
-      { id: "local_pending_1", name: "Айдос (Өтінім)", email: "aidos@example.kz", requestedRole: "shepherd", roles: [], status: "pending" }
-    ];
-    await persistLocalSnapshot();
-  }
+  await persistLocalSnapshot();
   enterAppShell();
 }
 
@@ -641,7 +630,7 @@ function showAuthScreen() {
 function enterAppShell() {
   document.getElementById("authScreen").classList.add("hidden");
   document.getElementById("appShell").classList.remove("hidden");
-  document.getElementById("modeBadgeText").textContent = state.mode === "cloud" ? "CLOUD v2.1" : "OFFLINE SANDBOX";
+  document.getElementById("modeBadgeText").textContent = "OFFLINE • LOCAL";
   document.getElementById("sandboxBanner").classList.toggle("hidden", state.mode !== "sandbox");
   document.getElementById("pendingBanner").classList.toggle("hidden", state.memberStatus !== "pending");
   document.getElementById("sideFarmName").textContent = state.farm?.name || "—";
@@ -1832,4 +1821,4 @@ if (!isNativeCapacitor && "serviceWorker" in navigator) {
 wireEvents();
 applyStaticI18n();
 updateNetworkBadge();
-initFirebaseIfConfigured();
+enterLocalMode().catch((err) => showToast("Қосымшаны іске қосу қатесі: " + err.message));
