@@ -23,6 +23,15 @@ function runTest(name, fn) {
   }
 }
 
+async function runAsyncTest(name, fn) {
+  try {
+    await fn();
+    results.push({ name, status: "PASS" });
+  } catch (err) {
+    results.push({ name, status: "FAIL", error: err.message });
+  }
+}
+
 // 1. P0 #1: Worker task completion field contract (firestore.rules <-> app.js)
 runTest("P0-1: Worker task completion fields match firestore.rules exactly", () => {
   const rulesMatch = rulesText.match(/hasOnly\(\[([^\]]+)\]\)/);
@@ -147,12 +156,39 @@ runTest("P1-11: Firestore audit logs reject client writes", () => {
 
 
 // 12. Auth UX: visible loading state, localized errors, and guarded session loading
-runTest("P1-12: Login handler shows loading state and translates auth errors; session loader errors are caught", () => {
+await runAsyncTest("P1-12: Login errors are localized and session failures enter recovery", async () => {
   assert.ok(appText.includes("submitButton.disabled = true"), "Login button must disable during auth request");
   assert.ok(appText.includes("function authErrorMessage(err, sessionError = false)"), "Auth error mapper must exist");
   assert.ok(appText.includes("auth/email-already-in-use"), "Email already in use must have a user-facing message");
   assert.ok(appText.includes("auth/invalid-credential"), "Invalid credential must have a user-facing message");
-  assert.ok(appText.includes("catch (err) {\n          resetSessionState();\n          showAuthScreen();\n          showToast(authErrorMessage(err, true));"), "Auth state session load errors must be handled");
+
+  // Exercise the registered auth callback with a failed profile load. A valid
+  // Firebase session must remain available to the recovery screen.
+  const start = appText.indexOf("authMod.onAuthStateChanged(auth, async (fbUser) => {");
+  assert.notEqual(start, -1, "Auth state listener must be registered");
+  const end = appText.indexOf("\n    });", start);
+  assert.notEqual(end, -1, "Auth state listener must be complete");
+  const registration = appText.slice(start, end + "\n    });".length);
+  let listener;
+  const calls = [];
+  const user = { uid: "user-1" };
+  const failure = new Error("profile unavailable");
+  let fail = false;
+  new Function("authMod", "auth", "loadCloudUserSession", "showSessionRecovery", "resetSessionState", "showAuthScreen", registration)(
+    { onAuthStateChanged: (_auth, callback) => { listener = callback; } },
+    {},
+    async (u) => { calls.push(["load", u]); if (fail) throw failure; },
+    (u, err) => calls.push(["recover", u, err]),
+    () => calls.push(["reset"]),
+    () => calls.push(["auth"])
+  );
+  await listener(user);
+  assert.deepEqual(calls.splice(0), [["load", user]]);
+  fail = true;
+  await listener(user);
+  assert.deepEqual(calls.splice(0), [["load", user], ["recover", user, failure]]);
+  await listener(null);
+  assert.deepEqual(calls, [["reset"], ["auth"]]);
 });
 
 // 13. Equipment garage: personal ownership and offline-first UI
