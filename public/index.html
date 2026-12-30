@@ -22,13 +22,7 @@
         <button id="authLangBtn" class="pill" style="margin-left:auto">ҚАЗ / РУС</button>
       </div>
 
-      <div id="configWarningBanner" class="banner banner-warn">
-        <div>
-          <strong data-i18n="cfgTitle">Firebase конфигурациясы қосылмаған</strong><br>
-          <span data-i18n="cfgDesc">Өндірістік режим үшін Firebase баптауларын енгізіңіз немесе жергілікті офлайн сынақ режимін таңдаңыз.</span>
-        </div>
-        <button id="openConfigBtn" class="btn btn-secondary" data-i18n="configureBtn">Баптау</button>
-      </div>
+      <div class="banner banner-info"><span>Қауіпсіз кіру және тіркелу Supabase арқылы орындалады.</span></div>
 
       <div style="display:flex;gap:8px;margin-bottom:16px">
         <button id="tabLoginBtn" class="btn btn-primary" style="flex:1" data-i18n="loginTab">Кіру</button>
@@ -37,8 +31,8 @@
 
       <form id="loginForm" class="form-grid">
         <div class="field full">
-          <label data-i18n="emailLabel">Электрондық пошта</label>
-          <input id="loginEmail" type="email" required placeholder="farmer@example.kz">
+          <label data-i18n="phoneLabel">Телефон нөмірі немесе email</label>
+          <input id="loginPhone" type="tel" inputmode="tel" autocomplete="tel" required placeholder="+7 7XX XXX XX XX немесе email"
         </div>
         <div class="field full">
           <label data-i18n="passLabel">Құпиясөз</label>
@@ -55,8 +49,8 @@
           <input id="regName" type="text" required placeholder="Мердан Әлімов">
         </div>
         <div class="field full">
-          <label data-i18n="emailLabel">Электрондық пошта</label>
-          <input id="regEmail" type="email" required placeholder="farmer@example.kz">
+          <label data-i18n="phoneLabel">Телефон нөмірі</label>
+          <input id="regPhone" type="tel" inputmode="tel" autocomplete="tel" required placeholder="+7 7XX XXX XX XX">
         </div>
         <div class="field full">
           <label data-i18n="passLabel">Құпиясөз (кемінде 8 таңба)</label>
@@ -80,6 +74,11 @@
         <div class="field full">
           <button type="submit" class="btn btn-primary" data-i18n="registerBtn">Тіркелу</button>
         </div>
+      </form>
+
+      <form id="phoneOtpForm" class="form-grid hidden">
+        <div class="field full"><label data-i18n="otpLabel">SMS растау коды</label><input id="phoneOtpCode" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" minlength="6" maxlength="6" required placeholder="123456"></div>
+        <div class="field full"><button type="submit" class="btn btn-primary" data-i18n="verifyPhoneBtn">Нөмірді растау</button></div>
       </form>
 
       <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
@@ -129,9 +128,11 @@
       </header>
 
       <div id="sandboxBanner" class="banner banner-info hidden">
-        <span data-i18n="sandboxActiveMsg">Жергілікті офлайн сынақ режимі: деректер тек осы браузердің IndexedDB қорында сақталады. Бұлттық синхрондау үшін Firebase конфигурациясын қосыңыз.</span>
-        <button id="bannerConfigBtn" class="btn btn-secondary" data-i18n="configureBtn">Firebase қосу</button>
+        <span data-i18n="sandboxActiveMsg">Жергілікті офлайн сынақ режимі: деректер тек осы браузердің IndexedDB қорында сақталады. Бұлттық синхрондау үшін Supabase арқылы кіріңіз.</span>
+        <button id="bannerConfigBtn" class="btn btn-secondary" data-i18n="configureBtn">Supabase</button>
       </div>
+
+      <div id="supabaseMigrationBanner" class="banner banner-info hidden">Supabase қосылды: мал базасы, тапсырмалар, ветеринария, дәрілер анықтамалығы және техника модульдері бұлтпен байланысқан. Қызметкерлерді шақыру/мақұлдау, Gemini AI және бұлтпен офлайн синхрондау әлі толық аяқталмаған.</div>
 
       <div id="pendingBanner" class="banner banner-warn hidden">
         <span data-i18n="pendingApprovalMsg">Сіздің шаруашылыққа қосылу өтініміңіз фермер-иесінің мақұлдауын күтуде. Мақұлданғанға дейін деректерге қолжетімділік шектелген.</span>
@@ -140,25 +141,6 @@
       <!-- DYNAMIC PAGE CONTAINER -->
       <div id="pageRoot"></div>
     </main>
-  </div>
-
-  <!-- MODAL: FIREBASE CONFIG -->
-  <div id="configModal" class="modal-back" role="dialog" aria-modal="true">
-    <div class="modal">
-      <div class="panel-head">
-        <h3 data-i18n="cfgModalTitle">Firebase өндірістік конфигурациясы</h3>
-        <button class="btn btn-secondary" data-close-modal="configModal">✕</button>
-      </div>
-      <p class="muted" style="font-size:12px" data-i18n="cfgModalHelp">Firebase Console жобасынан алынған Web Config JSON-ды енгізіңіз. Gemini API кілті МҰНДА енгізілмейді — ол тек Firebase Cloud Functions Secret Manager ішінде сақталады.</p>
-      <div class="field full" style="margin-bottom:14px">
-        <label>firebaseConfig (JSON)</label>
-        <textarea id="firebaseConfigInput" rows="7" placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","storageBucket":"...","appId":"..."}'></textarea>
-      </div>
-      <div style="display:flex;justify-content:flex-end;gap:8px">
-        <button class="btn btn-secondary" data-close-modal="configModal" data-i18n="cancelBtn">Болдырмау</button>
-        <button id="saveConfigBtn" class="btn btn-primary" data-i18n="saveBtn">Сақтау және қайта жүктеу</button>
-      </div>
-    </div>
   </div>
 
   <!-- MODAL: CONFLICT RESOLUTION -->
@@ -185,19 +167,6 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-    <script>
-    // Firebase Web configuration for FARMER QAZ.
-    // Public client configuration; protect data with Firebase Security Rules.
-    window.__firebase_config = {
-      apiKey: "AIzaSyAt6L086NDd2nFA0DNaulNVD7btofbw28g",
-      authDomain: "farmer-qaz.firebaseapp.com",
-      projectId: "farmer-qaz",
-      storageBucket: "farmer-qaz.firebasestorage.app",
-      messagingSenderId: "827224127592",
-      appId: "1:827224127592:web:79e0da842bdca4425de3dd",
-      measurementId: "G-WLBC2485D5"
-    };
-  </script>
 <script type="module" src="./app.js"></script>
 </body>
 </html>

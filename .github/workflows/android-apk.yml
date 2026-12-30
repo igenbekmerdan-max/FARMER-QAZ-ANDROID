@@ -2,7 +2,7 @@ name: Android APK Build
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, release-2026-12-31]
     paths:
       - 'public/**'
       - 'package.json'
@@ -30,3 +30,5 @@ jobs:
           name: FARMER-QAZ-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+# Rebuild after phone-number authentication updates (December 2026).

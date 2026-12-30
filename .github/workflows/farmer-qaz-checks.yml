@@ -1,0 +1,24 @@
+name: FARMER QAZ checks
+
+on:
+  push:
+    branches: [release-2026-12-31]
+  pull_request:
+    branches: [supabase-migration, release-2026-12-31]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run migration contract tests
+        run: npm test
+      - name: Check JavaScript syntax
+        run: |
+          node --input-type=module --check < public/app.js
+          node --input-type=module --check < public/supabase-client.js

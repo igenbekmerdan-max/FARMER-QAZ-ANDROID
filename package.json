@@ -5,7 +5,9 @@
   "description": "FARMER QAZ Android application",
   "scripts": {
     "test": "node tests/run_unit_tests.mjs",
-    "android:sync": "cap sync android"
+    "android:sync": "cap sync android",
+    "test:offline": "node tests/offline-core.test.mjs",
+    "test:all": "npm test && npm run test:offline"
   },
   "dependencies": {
     "@capacitor/android": "^7.4.3",
