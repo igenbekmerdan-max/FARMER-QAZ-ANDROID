@@ -53,10 +53,24 @@ export class FarmerQazLocalStore {
     });
   }
 
+  async saveAnimalMutation(animal, action) {
+    const db = await this.open();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(["animals", "outbox"], "readwrite");
+      const animals = tx.objectStore("animals");
+      const outbox = tx.objectStore("outbox");
+      if (action === "delete") animals.delete(animal.id);
+      else animals.put(animal);
+      outbox.add(createOutboxOperation("animals", action, animal));
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error || new Error("Мал мен синхрондау кезегін бірге сақтау мүмкін болмады."));
+      tx.onabort = () => reject(tx.error || new Error("Мал сақтау транзакциясы тоқтатылды."));
+    });
+  }
+
   async addAnimal(input) {
     const animal = normalizeAnimal(input);
-    await this.request("animals", "readwrite", store => store.add(animal));
-    await this.request("outbox", "readwrite", store => store.add(createOutboxOperation("animals", "upsert", animal)));
+    await this.saveAnimalMutation(animal, "upsert");
     return animal;
   }
 
@@ -68,8 +82,7 @@ export class FarmerQazLocalStore {
     const current = await this.getAnimal(id);
     if (!current) throw new Error("Мал табылмады.");
     const updated = normalizeAnimal({ ...current, ...changes, id, createdAt: current.createdAt });
-    await this.request("animals", "readwrite", store => store.put(updated));
-    await this.request("outbox", "readwrite", store => store.add(createOutboxOperation("animals", "upsert", updated)));
+    await this.saveAnimalMutation(updated, "upsert");
     return updated;
   }
 
@@ -87,8 +100,7 @@ export class FarmerQazLocalStore {
   async deleteAnimal(id) {
     const current = await this.getAnimal(id);
     if (!current) return false;
-    await this.request("animals", "readwrite", store => store.delete(id));
-    await this.request("outbox", "readwrite", store => store.add(createOutboxOperation("animals", "delete", { id })));
+    await this.saveAnimalMutation({ id }, "delete");
     return true;
   }
 
