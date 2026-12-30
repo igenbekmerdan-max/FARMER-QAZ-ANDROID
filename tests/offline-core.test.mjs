@@ -11,7 +11,7 @@ assert.equal(animal.syncStatus, "local");
 assert.ok(animal.id.startsWith("animal_"));
 assert.equal(ANIMAL_SPECIES.length, 8);
 
-assert.ok(validateAnimal({ ...valid, earTag: "" }).some(value => value.includes("сырға")));
+assert.ok(validateAnimal({ ...valid, earTag: "" }).some(value => value.toLocaleLowerCase().includes("сырға")));
 assert.ok(validateAnimal({ ...valid, species: "dragon" }).some(value => value.includes("түрін")));
 assert.ok(validateAnimal({ ...valid, weightKg: -4 }).some(value => value.includes("Салмақ")));
 assert.throws(() => normalizeAnimal({ ...valid, weightKg: 0 }), { code: "INVALID_ANIMAL" });
